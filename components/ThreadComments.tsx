@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Loader2, MessageSquare, ThumbsUp } from "lucide-react";
 import Avatar from "./Avatar";
 import AuthorLine from "./AuthorLine";
+import EmojiPicker from "./EmojiPicker";
 import { SignInButton, useSignIn } from "./SignInDialog";
 import { mergeComments } from "@/lib/live";
 import { addComment, toggleLike, useAddedComments, useLike, useMember } from "@/lib/member";
@@ -31,6 +32,7 @@ export default function ThreadComments({
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const replyBox = useRef<HTMLTextAreaElement>(null);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -71,6 +73,7 @@ export default function ThreadComments({
           </span>
           <div className="min-w-0 flex-1">
             <textarea
+              ref={replyBox}
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Write a reply"
@@ -79,9 +82,12 @@ export default function ThreadComments({
               className="input h-auto min-h-20 resize-y py-2 leading-6"
             />
             <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className={cx("text-xs", submitError ? "text-rose-600 dark:text-rose-400" : "text-muted")}>
-                {submitError ?? "Never include patient names or prescription numbers."}
-              </p>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <EmojiPicker target={replyBox} value={text} onChange={setText} />
+                <p className={cx("text-xs", submitError ? "text-rose-600 dark:text-rose-400" : "text-muted")}>
+                  {submitError ?? "Never include patient names or prescription numbers."}
+                </p>
+              </div>
               <button type="submit" disabled={!text.trim() || submitting} className="btn-primary inline-flex h-8 w-full shrink-0 items-center justify-center gap-1.5 px-3 text-xs sm:w-auto">
                 {submitting && <Loader2 size={12} className="animate-spin" />}
                 Reply

@@ -4,6 +4,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImagePlus, Loader2, X } from "lucide-react";
+import EmojiPicker from "./EmojiPicker";
 import { createPost } from "@/lib/member";
 import { uploadImage } from "@/lib/api";
 import { isMemberCategory } from "@/lib/member-mock";
@@ -14,6 +15,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB — matches backend limit
 export default function NewPostForm({ categories }: { categories: Category[] }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
+  const bodyBox = useRef<HTMLTextAreaElement>(null);
   const options = categories.filter((c) => !isMemberCategory(c.slug));
   const [category, setCategory] = useState("");
   const [title, setTitle] = useState("");
@@ -108,6 +110,7 @@ export default function NewPostForm({ categories }: { categories: Category[] }) 
       <label className="block">
         <span className="text-xs font-medium">Body</span>
         <textarea
+          ref={bodyBox}
           value={body}
           onChange={(e) => edit(setBody, e.target.value)}
           rows={8}
@@ -115,7 +118,10 @@ export default function NewPostForm({ categories }: { categories: Category[] }) 
           placeholder="Give the details: BIN, PCN, reject code, PBM, and dates help others help you."
           className="input mt-1.5 h-auto min-h-40 resize-y py-2 leading-6"
         />
-        <span className="mt-1 block text-xs text-muted">Never include patient names, dates of birth, or prescription numbers.</span>
+        <span className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+          <EmojiPicker target={bodyBox} value={body} onChange={(next) => edit(setBody, next)} />
+          Never include patient names, dates of birth, or prescription numbers.
+        </span>
       </label>
 
       <div>

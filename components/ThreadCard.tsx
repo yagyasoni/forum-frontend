@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowBigDown, ArrowBigUp, BadgeCheck, ChevronDown, Eye, Loader2, Lock, MessageSquare, Pin } from "lucide-react";
 import Avatar from "./Avatar";
 import CopyLink from "./CopyLink";
+import EmojiPicker from "./EmojiPicker";
 import ImageLightbox from "./ImageLightbox";
 import { SignInButton } from "./SignInDialog";
 import { getComments, voteThread } from "@/lib/api";
@@ -23,6 +24,7 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
   const [submitting, setSubmitting] = useState(false);
   const [reply, setReply] = useState("");
   const [replyError, setReplyError] = useState<string | null>(null);
+  const commentBox = useRef<HTMLInputElement>(null);
   const member = useMember();
   // Comments this member added anywhere (this card or the thread page) show here at once.
   const added = useAddedComments(thread.id);
@@ -167,6 +169,7 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
             <form onSubmit={submitReply} className="mt-3 flex flex-wrap items-center gap-2">
               <Avatar username={member.profile.username} size="sm" />
               <input
+                ref={commentBox}
                 value={reply}
                 onChange={(e) => setReply(e.target.value)}
                 placeholder="Write a comment"
@@ -174,6 +177,7 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
                 maxLength={5000}
                 className="input h-8 min-w-0 flex-1 text-xs"
               />
+              <EmojiPicker target={commentBox} value={reply} onChange={setReply} align="right" />
               <button type="submit" disabled={!reply.trim() || submitting} className="btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-xs">
                 {submitting && <Loader2 size={11} className="animate-spin" />}
                 Comment
