@@ -315,11 +315,9 @@ export async function postComment(threadId: string, body: string): Promise<{ id:
   return post<{ id: string; createdAt: string }>(`/api/threads/${threadId}/comments`, { body });
 }
 
-// The payer lookup is served by the main AuditProRx API, which already has the BIN search
-// used by the app's own BIN Search page. It needs a BIN; PCN and Group narrow the match.
-// It answers with distinct { pbm_name, payer_type } pairs, which we map to the forum's shape.
-const AUDIT_BASE = process.env.NEXT_PUBLIC_AUDIT_API_BASE_URL ?? "https://api.auditprorx.com";
-
+// The payer lookup is served by the forum backend's own /api/lookup, which reads the master sheet.
+// (It used to call the main AuditProRx API's /api/bin-search, but that endpoint now needs an
+// AuditProRx login, which forum visitors do not have.)
 export async function lookupPayer(input: LookupInput): Promise<LookupMatch[]> {
   if (USE_MOCK) return mock.lookup(input);
   const bin = input.bin?.trim() ?? "";
@@ -327,19 +325,25 @@ export async function lookupPayer(input: LookupInput): Promise<LookupMatch[]> {
   const group = input.group?.trim() ?? "";
   if (!bin) return [];
 
-  const url = new URL(`${AUDIT_BASE.replace(/\/+$/, "")}/api/bin-search`);
-  url.searchParams.set("bin", bin);
-  if (pcn) url.searchParams.set("pcn", pcn);
-  if (group) url.searchParams.set("group", group);
+  // Same narrowing the AuditProRx BIN search uses: the exact BIN + PCN + Group first, then
+  // BIN + PCN, then the BIN alone, stopping at the first one that finds something.
+  const attempts: Array<Record<string, string>> = [];
+  if (pcn && group) attempts.push({ bin, pcn, group });
+  if (pcn) attempts.push({ bin, pcn });
+  attempts.push({ bin });
 
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText} for /api/bin-search`);
-  const rows: Array<{ pbm_name: string; payer_type: string }> = await res.json();
-  return rows.map((r) => ({
-    bin,
-    pcn: pcn.toUpperCase(),
-    group: group.toUpperCase(),
-    pbmName: r.pbm_name,
-    payerType: r.payer_type,
-  }));
+  for (const params of attempts) {
+    const data = await get<{ items: LookupMatch[] }>("/api/lookup", params);
+    const rows = data?.items ?? [];
+    if (rows.length === 0) continue;
+    // One line per PBM and payer type, shown with the codes that were typed.
+    const seen = new Set<string>();
+    return rows
+      .filter((r) => {
+        const key = `${r.pbmName}|${r.payerType}`;
+        return seen.has(key) ? false : (seen.add(key), true);
+      })
+      .map((r) => ({ bin, pcn: pcn.toUpperCase(), group: group.toUpperCase(), pbmName: r.pbmName, payerType: r.payerType }));
+  }
+  return [];
 }
