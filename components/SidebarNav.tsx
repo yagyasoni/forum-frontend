@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Home, LogIn } from "lucide-react";
@@ -17,51 +16,8 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
   const categories = member ? memberCategories(visitorCategories, member.profile.favoriteCategoryIds) : visitorCategories;
   const onHome = usePathname() === "/";
   const activeCategory = useSearchParams().get("category");
-  const joinRef = useRef<HTMLDivElement>(null);
-
-  // Keep the Join card's bottom edge on the end of the thread list (the pagination bar) at every
-  // scroll position, not only at the very end of the page. The sticky sidebar rests above the page
-  // bottom by the footer height; while the list end is inside the viewport the card slides down to
-  // meet it, and as the list end approaches from below the card dips to be there when it arrives.
-  useEffect(() => {
-    const card = joinRef.current;
-    const main = document.querySelector("main");
-    if (!card || !main) return;
-    let shift = 0;
-    let frame = 0;
-
-    const update = () => {
-      frame = 0;
-      if (!card.offsetParent) return; // sidebar hidden on phones
-      const vh = window.innerHeight;
-      const target = main.getBoundingClientRect().bottom; // end of the list
-      const rest = card.getBoundingClientRect().bottom - shift; // where the card sits unshifted
-      let next = target <= vh ? Math.max(0, target - rest) : Math.max(0, 2 * vh - rest - target);
-      if (next < 0.5) next = 0; // sub-pixel layout noise, not a real gap
-      if (next !== shift) {
-        shift = next;
-        card.style.transform = shift ? `translateY(${shift}px)` : "";
-      }
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update);
-    };
-
-    update();
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    const observer = new ResizeObserver(schedule); // list grows when comments expand
-    observer.observe(main);
-    return () => {
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [member]); // the card is only there for visitors
-
   return (
-    <nav className="flex flex-1 flex-col gap-5">
+    <nav className="flex flex-col gap-5">
       <Link href="/" className={cx("nav-item", onHome && !activeCategory && "nav-item-active")}>
         <Home size={18} /> Home
       </Link>
@@ -90,9 +46,9 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
         </ul>
       </div>
 
-      {/* mt-auto: sits at the bottom of the sticky box; the effect above keeps it on the pagination bar. */}
+      {/* Sits right under the categories and stays put with the rest of the sidebar. It is never moved by scrolling. */}
       {!member && (
-        <div ref={joinRef} className="card guest-only mt-auto p-3.5">
+        <div className="card guest-only p-3.5">
           <p className="text-sm font-semibold">Join the discussion</p>
           <p className="mt-1 text-xs leading-5 text-muted">Post, comment, and save threads with a free account.</p>
           <SignInButton className="btn-primary mt-3 w-full">
