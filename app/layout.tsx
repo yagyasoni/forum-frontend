@@ -57,9 +57,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </Suspense>
           </div>
 
-          {/* Fixed height: the sidebar's sticky box is sized against it (see components/Sidebar.tsx). */}
-          <footer className="mt-auto h-14 border-t border-line">
-            <div className="mx-auto flex h-full max-w-7xl flex-wrap items-center justify-between gap-3 px-4 text-xs text-muted">
+          {/* Same 56px height as before on one row. When the two parts wrap onto two rows (narrow
+              screens) the footer grows and keeps padding above and below, instead of the text
+              touching the edges. */}
+          <footer className="mt-auto border-t border-line">
+            <div className="mx-auto flex min-h-14 max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-3 text-xs text-muted">
               <p>© AuditProRx. Community forum for independent pharmacies.</p>
               <nav className="flex gap-4">
                 <a href="https://www.auditprorx.com" target="_blank" rel="noreferrer" className="hover:text-fg">
