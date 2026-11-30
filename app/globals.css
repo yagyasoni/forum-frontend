@@ -105,7 +105,7 @@ html[data-intro="seen"] .intro-splash {
   animation: intro-rise 0.4s ease-out 0.15s both;
 }
 .intro-bar {
-  width: 9rem;
+  width: 12rem;
   height: 3px;
   overflow: hidden;
   border-radius: 999px;
