@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import FilterStrip from "@/components/FilterStrip";
 import LookupBox from "@/components/LookupBox";
@@ -9,7 +10,6 @@ import MemberCategory from "@/components/MemberCategory";
 import ThreadList from "@/components/ThreadList";
 import { getCategories, getThreads } from "@/lib/api";
 import type { Tab, ThreadQuery } from "@/lib/types";
-import { isMemberCategory } from "@/lib/member-mock";
 import { homeHref } from "@/lib/utils";
 import { HOME_DESCRIPTION, HOME_TITLE, jsonLd, openGraph, siteJsonLd } from "@/lib/seo";
 
@@ -36,7 +36,6 @@ export async function generateMetadata(props: PageProps<"/">): Promise<Metadata>
   const pageSuffix = query.page > 1 ? ` (page ${query.page})` : "";
 
   if (query.q) return { title: `Search: ${query.q}`, robots: { index: false, follow: true } };
-  if (isMemberCategory(query.category)) return { robots: { index: false, follow: false } };
 
   const indexable = query.tab === "latest";
   const canonical = homeHref({ category: query.category, page: query.page });
@@ -66,16 +65,19 @@ export async function generateMetadata(props: PageProps<"/">): Promise<Metadata>
 async function Home({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   const query = parseQuery(await searchParams);
   await connection(); // "5h ago" labels use the current time, so render this at request time
-  if (isMemberCategory(query.category)) {
-    // How To and Announcements are for members. Prototype: sample threads, shown only when signed in.
+  // Announcements used to be a category here; it is its own read-only page now.
+  if (query.category === "announcements") redirect("/announcements");
+  const [categories, threads] = await Promise.all([getCategories(), getThreads(query)]);
+  if (query.category && !query.q && !categories.some((c) => c.slug === query.category)) {
+    // Not one of the public categories, so it is members-only (How To) or does not exist. The server
+    // never sees the member's login, so the member's browser loads the list.
     return (
       <div className="space-y-3">
-        <FilterStrip query={query} categories={await getCategories()} />
-        <MemberCategory slug={query.category!} />
+        <FilterStrip query={query} categories={categories} />
+        <MemberCategory query={query} />
       </div>
     );
   }
-  const [categories, threads] = await Promise.all([getCategories(), getThreads(query)]);
   const isHome = !query.category && !query.q; // the welcome card and lookup show here only
 
   const category = categories.find((c) => c.slug === query.category);

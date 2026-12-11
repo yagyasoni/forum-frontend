@@ -20,12 +20,15 @@ export type Category = {
   name: string;
   description: string;
   threadCount: number;
+  membersOnly?: boolean; // only signed-in members see it
+  adminPostOnly?: boolean; // only admins can post in it (How To)
 };
 
 export type Author = {
   username: string;
   role: Role;
   verified: boolean; // true when the AuditProRx account has a pharmacy on file
+  admin?: boolean; // an AuditProRx admin: shown with an Admin badge in place of the role
 };
 
 export type ThreadRow = {
@@ -42,6 +45,7 @@ export type ThreadRow = {
   likeCount: number;
   lastActivityAt: string; // ISO date
   createdAt: string; // ISO date
+  editedAt?: string | null; // set when an admin edited the thread
 };
 
 export type Comment = {
@@ -81,4 +85,67 @@ export type LookupMatch = {
   group: string;
   pbmName: string;
   payerType: string;
+};
+
+// ---- admin view ------------------------------------------------------------------------------
+
+/** A page of rows, the shape every admin list returns. */
+export type Paged<T> = { items: T[]; page: number; pageSize: number; total: number; hasMore: boolean };
+
+export type ReportReason = "phi" | "spam" | "harassment" | "other";
+
+export const REASON_LABEL: Record<ReportReason, string> = {
+  phi: "Patient information (PHI)",
+  spam: "Spam or advertising",
+  harassment: "Harassment or abuse",
+  other: "Something else",
+};
+
+export type ReportStatus = "open" | "dismissed" | "actioned";
+
+export type Report = {
+  id: string;
+  threadId: string;
+  threadTitle: string;
+  reason: ReportReason;
+  reporter: string; // username
+  openCount: number; // open reports on the same thread
+  status: ReportStatus;
+  createdAt: string;
+};
+
+export type AdminMember = {
+  id: string;
+  username: string;
+  role: Role;
+  admin: boolean;
+  status: "active" | "inactive"; // inactive = blocked on the forum only
+  joinedAt: string;
+  threadCount: number;
+  commentCount: number;
+};
+
+export type AdminCategory = Category & { membersOnly: boolean; adminPostOnly: boolean };
+
+export type CategoryInput = { name: string; description: string; membersOnly: boolean; adminPostOnly: boolean };
+
+export type LogEntry = {
+  id: string;
+  admin: string; // username
+  action: string; // for example "thread.pin"
+  targetType: "thread" | "comment" | "report" | "member" | "category" | "admin";
+  targetId: string;
+  detail: Record<string, string>;
+  createdAt: string;
+};
+
+/** A published AuditProRx announcement. Read only on the forum. */
+export type Announcement = {
+  id: string;
+  title: string;
+  category: string;
+  excerpt: string;
+  content?: string; // sanitized HTML, only on the single-item route
+  createdAt: string;
+  updatedAt: string;
 };

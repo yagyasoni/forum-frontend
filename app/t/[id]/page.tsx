@@ -2,11 +2,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import PrototypeThread from "@/components/PrototypeThread";
+import MemberThread from "@/components/MemberThread";
 import ThreadView from "@/components/ThreadView";
-import { getThread } from "@/lib/api";
-import { isPrototypeId } from "@/lib/member-mock";
-import { absoluteUrl, describe, jsonLd, NO_INDEX, openGraph, plainText, previewPhoto } from "@/lib/seo";
+import { getThread, isThreadId } from "@/lib/api";
+import { absoluteUrl, describe, jsonLd, NO_INDEX, openGraph, plainText, previewPhoto, requestIsBot } from "@/lib/seo";
 import type { ThreadDetail } from "@/lib/types";
 
 export default function Page(props: PageProps<"/t/[id]">) {
@@ -20,11 +19,12 @@ export default function Page(props: PageProps<"/t/[id]">) {
 
 async function Thread({ params }: { params: PageProps<"/t/[id]">["params"] }) {
   const { id } = await params;
-  // Member prototype: sample member threads and threads posted in this browser live in the browser only.
-  if (isPrototypeId(id)) return <PrototypeThread id={id} />;
   await connection(); // "5h ago" labels use the current time, so render this at request time
   const data = await getThread(id);
-  if (!data) notFound();
+  if (!data) {
+    if (await isMissingForSure(id)) notFound();
+    return <MemberThread id={id} />; // it may be members-only: the member's browser asks with their login
+  }
   return (
     <>
       {/* Structured data: the thread as a forum post, and its breadcrumb trail. */}
@@ -36,12 +36,15 @@ async function Thread({ params }: { params: PageProps<"/t/[id]">["params"] }) {
 
 export async function generateMetadata(props: PageProps<"/t/[id]">): Promise<Metadata> {
   const { id } = await props.params;
-  // Sample member threads exist only in the browser and are for members: keep them out of search.
-  if (isPrototypeId(id)) return { title: "Thread", robots: NO_INDEX };
   const data = await getThread(id); // deduped with the page's call, see lib/api.ts
   // Missing, deleted, or members-only. Search engines get their page head before anything is sent,
   // so raising not-found here gives them a real 404 status instead of a 200 "not found" page.
-  if (!data) notFound();
+  // A person may be a member looking at a members-only thread, so they get a page that asks again
+  // from their browser; it is marked noindex.
+  if (!data) {
+    if (await isMissingForSure(id)) notFound();
+    return { title: "Thread", robots: NO_INDEX };
+  }
 
   const { thread } = data;
   const path = `/t/${thread.id}`;
@@ -65,6 +68,14 @@ export async function generateMetadata(props: PageProps<"/t/[id]">): Promise<Met
     }),
     twitter: { card: "summary_large_image", title: thread.title, description },
   };
+}
+
+/**
+ * The server found no public thread for this id. True when that is final: the id is not even shaped
+ * like a thread id, or the reader is a search engine or link-preview bot (never a member).
+ */
+async function isMissingForSure(id: string) {
+  return !isThreadId(id) || (await requestIsBot());
 }
 
 /** schema.org DiscussionForumPosting (what Google reads for forum threads) plus BreadcrumbList. */

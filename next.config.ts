@@ -20,7 +20,9 @@ const nextConfig: NextConfig = {
     const noIndex = (value: string) => [{ key: "X-Robots-Tag", value }];
     return [
       // Signed-in pages (also blocked in robots.txt).
-      { source: "/:page(new|saved|my-posts|profile)", headers: noIndex("noindex, nofollow") },
+      { source: "/:page(new|saved|my-posts|profile|admin|announcements)", headers: noIndex("noindex, nofollow") },
+      { source: "/announcements/:id", headers: noIndex("noindex, nofollow") },
+      { source: "/t/:id/edit", headers: noIndex("noindex, nofollow") },
       // Search results.
       { source: "/", has: [{ type: "query", key: "q" }], headers: noIndex("noindex, follow") },
       // The Top and Unanswered tabs list the same threads as Latest in another order.

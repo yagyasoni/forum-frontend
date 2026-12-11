@@ -2,27 +2,41 @@
 
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ImagePlus, Loader2, X } from "lucide-react";
 import EmojiPicker from "./EmojiPicker";
-import { createPost } from "@/lib/member";
+import { adminError, saveThreadEdit } from "@/lib/admin";
+import { createPost, useCategories, useMember } from "@/lib/member";
 import { uploadImage } from "@/lib/api";
-import { isMemberCategory } from "@/lib/member-mock";
-import type { Category } from "@/lib/types";
+import type { Category, ThreadDetail } from "@/lib/types";
+import { htmlToText, textToHtml } from "@/lib/utils";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB — matches backend limit
 
-export default function NewPostForm({ categories }: { categories: Category[] }) {
+/**
+ * The Create post form. With `editing` it is the admin's Edit form for that thread: same fields,
+ * filled in, and saving changes the thread instead of creating one.
+ */
+export default function NewPostForm({
+  categories: fromServer,
+  editing,
+}: {
+  categories: Category[];
+  editing?: ThreadDetail["thread"];
+}) {
   const router = useRouter();
+  const member = useMember();
   const fileRef = useRef<HTMLInputElement>(null);
   const bodyBox = useRef<HTMLTextAreaElement>(null);
-  const options = categories.filter((c) => !isMemberCategory(c.slug));
-  const [category, setCategory] = useState("");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  // imageFile = the raw File the user picked; imagePreview = local object URL for the preview
+  // Admin-post-only categories (How To) are offered to admins only. The backend enforces the same rule.
+  const options = useCategories(fromServer).filter((c) => !c.adminPostOnly || member?.isAdmin);
+  const asked = useSearchParams().get("category") ?? ""; // "Write a How To post" opens the form on that category
+  const [category, setCategory] = useState(editing?.category.slug ?? asked);
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [body, setBody] = useState(editing ? htmlToText(editing.body) : "");
+  // imageFile = the raw File the user picked; imagePreview = what is shown (a new pick or the saved image)
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string | undefined>();
+  const [imagePreview, setImagePreview] = useState<string | undefined>(editing?.imageUrl);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -45,7 +59,7 @@ export default function NewPostForm({ categories }: { categories: Category[] }) 
   }
 
   function removeImage() {
-    if (imagePreview) URL.revokeObjectURL(imagePreview);
+    if (imageFile && imagePreview) URL.revokeObjectURL(imagePreview);
     setImageFile(null);
     setImagePreview(undefined);
     if (fileRef.current) fileRef.current.value = "";
@@ -68,13 +82,21 @@ export default function NewPostForm({ categories }: { categories: Category[] }) 
         imageUrl = await uploadImage(imageFile);
       }
 
+      if (editing) {
+        // No new pick: keep the saved image if it is still shown, or drop it if it was removed.
+        const image = imageUrl ?? (imagePreview ? editing.imageUrl : null) ?? null;
+        await saveThreadEdit(editing.id, { title, body: textToHtml(body.trim()), categorySlug: chosen.slug, imageUrl: image });
+        router.push(`/t/${editing.id}`); // the thread page already has the new text from the shared store
+        return;
+      }
+
       const id = await createPost({ category: { slug: chosen.slug, name: chosen.name }, title, body, imageUrl });
       if (id) {
         setCategory(""); setTitle(""); setBody(""); removeImage();
         router.push(`/t/${id}`); // Home and My posts already have the new thread from the shared store
       } else setError("Failed to post. Please try again.");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to post. Please try again.");
+      setError(editing ? adminError(err) : err instanceof Error ? err.message : "Failed to post. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -89,6 +111,7 @@ export default function NewPostForm({ categories }: { categories: Category[] }) 
           {options.map((c) => (
             <option key={c.slug} value={c.slug}>
               {c.name}
+              {c.adminPostOnly ? " (admins only)" : ""}
             </option>
           ))}
         </select>
@@ -155,11 +178,11 @@ export default function NewPostForm({ categories }: { categories: Category[] }) 
       {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
 
       <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
-        <Link href="/" className="btn-ghost">
+        <Link href={editing ? `/t/${editing.id}` : "/"} className="btn-ghost">
           Cancel
         </Link>
         <button type="submit" disabled={submitting} className="btn-primary inline-flex items-center gap-2">
-          {submitting ? <Loader2 size={14} className="animate-spin" /> : "Post"}
+          {submitting ? <Loader2 size={14} className="animate-spin" /> : editing ? "Save changes" : "Post"}
         </button>
       </div>
     </form>

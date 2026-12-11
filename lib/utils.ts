@@ -51,3 +51,16 @@ export function writeErrorMessage(err: unknown) {
   if (code === "Sign in required") return "Your session ended. Sign in again.";
   return "That did not go through. Please try again.";
 }
+
+/** The reverse of textToHtml, for putting a saved post back into the edit box. */
+export function htmlToText(html: string) {
+  const entities: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " };
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "- ")
+    .replace(/<\/(p|li|ul|ol|h[1-6]|div)>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (m) => entities[m])
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}

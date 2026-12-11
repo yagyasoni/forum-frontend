@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
-import { useMember } from "@/lib/member";
-import { MEMBER_CATEGORIES } from "@/lib/member-mock";
+import { useCategories } from "@/lib/member";
 import type { Category, Tab, ThreadQuery } from "@/lib/types";
 import { cx, homeHref } from "@/lib/utils";
 
@@ -26,10 +25,8 @@ export default function FilterStrip({
   categories: Category[];
 }) {
   const router = useRouter();
-  // Members also get the members-only categories (How To, Announcements).
-  const categories = useMember()
-    ? [...visitorCategories, ...MEMBER_CATEGORIES.filter((m) => !visitorCategories.some((c) => c.slug === m.slug))]
-    : visitorCategories;
+  // Members also get the members-only categories (How To).
+  const categories = useCategories(visitorCategories);
 
   return (
     /* Below md: tabs and dropdown share one row as two identical columns whenever the row is at least

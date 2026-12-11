@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { Loader2, MessageSquare, ThumbsUp } from "lucide-react";
+import { Loader2, MessageSquare, ThumbsUp, Trash2, Undo2 } from "lucide-react";
 import Avatar from "./Avatar";
 import AuthorLine from "./AuthorLine";
 import EmojiPicker from "./EmojiPicker";
 import { SignInButton, useSignIn } from "./SignInDialog";
-import { mergeComments } from "@/lib/live";
+import { adminError, removeComment, restoreComment } from "@/lib/admin";
+import { mergeComments, removedComments, useStore } from "@/lib/live";
 import { addComment, toggleLike, useAddedComments, useLike, useMember } from "@/lib/member";
 import type { Comment } from "@/lib/types";
 import { cx, timeAgo, writeErrorMessage } from "@/lib/utils";
@@ -28,7 +29,12 @@ export default function ThreadComments({
 }) {
   const member = useMember();
   // Server comments plus the ones this member added here or on a Home card, each shown once.
-  const comments = mergeComments(fromServer, useAddedComments(threadId));
+  const everyComment = mergeComments(fromServer, useAddedComments(threadId));
+  const removed = useStore(removedComments, (all) => all, NONE_REMOVED);
+  // Comments this admin deleted on this page stay as a one-line note with Undo until they leave.
+  const [justRemoved, setJustRemoved] = useState<string[]>([]);
+  const comments = everyComment.filter((c) => !removed[c.id]);
+  const rows = everyComment.filter((c) => !removed[c.id] || justRemoved.includes(c.id));
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -58,11 +64,21 @@ export default function ThreadComments({
         {comments.length} {comments.length === 1 ? "comment" : "comments"}
       </h2>
 
-      {comments.length > 0 && (
+      {rows.length > 0 && (
         <ol className="card divide-y divide-line">
-          {comments.map((c) => (
-            <CommentItem key={c.id} threadId={threadId} comment={c} isOp={c.author.username === opUsername} />
-          ))}
+          {rows.map((c) =>
+            removed[c.id] ? (
+              <RemovedComment key={c.id} comment={c} />
+            ) : (
+              <CommentItem
+                key={c.id}
+                threadId={threadId}
+                comment={c}
+                isOp={c.author.username === opUsername}
+                onRemoved={() => setJustRemoved((list) => [...list, c.id])}
+              />
+            ),
+          )}
         </ol>
       )}
 
@@ -115,8 +131,30 @@ export default function ThreadComments({
 }
 
 /** One comment with its like button. The like state is shared, so it survives moving between screens. */
-function CommentItem({ threadId, comment: c, isOp }: { threadId: string; comment: Comment; isOp: boolean }) {
+function CommentItem({
+  threadId,
+  comment: c,
+  isOp,
+  onRemoved,
+}: {
+  threadId: string;
+  comment: Comment;
+  isOp: boolean;
+  onRemoved: () => void;
+}) {
   const member = useMember();
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    setError(null);
+    onRemoved(); // leaves the "deleted, undo" line in its place
+    try {
+      await removeComment(c.id);
+    } catch (err) {
+      setError(adminError(err));
+    }
+  }
+
   const signIn = useSignIn();
   const like = useLike(c);
   const isLiked = like.liked && !!member;
@@ -152,7 +190,40 @@ function CommentItem({ threadId, comment: c, isOp }: { threadId: string; comment
         >
           <ThumbsUp size={13} fill={isLiked ? "currentColor" : "none"} /> {like.count}
         </button>
+        {member?.isAdmin && !pending && (
+          <button
+            type="button"
+            onClick={remove}
+            aria-label="Delete comment"
+            className="mt-2 ml-4 inline-flex cursor-pointer items-center gap-1 text-xs text-muted hover:text-rose-600 dark:hover:text-rose-400"
+          >
+            <Trash2 size={13} /> Delete
+          </button>
+        )}
+        {error && <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
       </div>
     </li>
   );
 }
+
+/** What the admin sees in place of a comment they just deleted. Members no longer see it at all. */
+function RemovedComment({ comment: c }: { comment: Comment }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-bg px-3 py-2.5 text-xs text-muted sm:px-5">
+      <span>
+        Comment by <span className="font-medium text-fg">{c.author.username}</span> deleted. Members no longer see it.
+      </span>
+      <button
+        type="button"
+        onClick={() => restoreComment(c.id).catch((err) => setError(adminError(err)))}
+        className="inline-flex cursor-pointer items-center gap-1 font-medium text-fg hover:underline"
+      >
+        <Undo2 size={12} /> Undo
+      </button>
+      {error && <span className="text-rose-600 dark:text-rose-400">{error}</span>}
+    </li>
+  );
+}
+
+const NONE_REMOVED: Record<string, true> = {};

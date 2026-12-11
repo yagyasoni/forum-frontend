@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, Bookmark, ChevronDown, FileText, LogOut, Plus, UserRound } from "lucide-react";
+import { Bell, Bookmark, ChevronDown, FileText, LogOut, Megaphone, Plus, ShieldCheck, UserRound } from "lucide-react";
 import Avatar from "./Avatar";
 import { SignInButton } from "./SignInDialog";
 import { markNotificationsRead, openNotifications, signOut, useMember, useNotifications } from "@/lib/member";
@@ -125,15 +125,24 @@ export default function AccountMenu() {
           <div className="border-b border-line px-3 py-2.5">
             <p className="truncate text-sm font-semibold">{member.profile.username}</p>
             <p className="truncate text-xs text-muted">
-              {ROLE_LABEL[member.profile.role]} · {member.email}
+              {member.isAdmin ? "Admin" : ROLE_LABEL[member.profile.role]} · {member.email}
             </p>
           </div>
           <nav className="py-1">
+            {member.isAdmin && (
+              <Link href="/admin" onClick={close} className={itemClass}>
+                <ShieldCheck size={15} className="text-muted" /> Admin
+              </Link>
+            )}
             <Link href="/my-posts" onClick={close} className={itemClass}>
               <FileText size={15} className="text-muted" /> My posts
             </Link>
             <Link href="/saved" onClick={close} className={itemClass}>
               <Bookmark size={15} className="text-muted" /> Saved
+            </Link>
+            {/* Phones and tablets have no sidebar, so Announcements is reachable from here too. */}
+            <Link href="/announcements" onClick={close} className={cx(itemClass, "md:hidden")}>
+              <Megaphone size={15} className="text-muted" /> Announcements
             </Link>
             <Link href="/profile" onClick={close} className={itemClass}>
               <UserRound size={15} className="text-muted" /> Profile

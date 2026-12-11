@@ -3,16 +3,26 @@
 // same functions answer from lib/mock.ts with no other code changes.
 
 import type {
+  AdminCategory,
+  AdminMember,
+  Announcement,
   Category,
+  CategoryInput,
   Comment,
+  LogEntry,
   LookupInput,
   LookupMatch,
+  Paged,
+  Report,
+  ReportReason,
+  ReportStatus,
   ThreadDetail,
   ThreadPage,
   ThreadQuery,
   ThreadRow,
 } from "./types";
 import * as mock from "./mock";
+import * as proto from "./admin-mock";
 import type { VoteValue } from "./votes";
 import { cache } from "react";
 import { requestIsBot } from "./seo";
@@ -20,9 +30,25 @@ import { requestIsBot } from "./seo";
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true" || !BASE;
 
+/** True when the app runs on sample data (the prototype), false against the real backend. */
+export const IS_MOCK = USE_MOCK;
+
+// In the prototype the browser plays the backend (lib/admin-mock.ts keeps its data in this browser's
+// storage). The site's own server has no such storage, so there the plain sample data is used.
+const IN_BROWSER = typeof window !== "undefined";
+
+/** Run a prototype call as if it were a request: async, and a thrown error becomes a rejection. */
+async function fake<T>(call: () => T): Promise<T> {
+  await new Promise((done) => setTimeout(done, 120));
+  return call();
+}
+
 // Thread ids come from the address bar (/t/<id>). Only a well-formed id is ever sent to the backend:
 // anything else, such as "../categories", would otherwise be read as a different API path.
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Could this address-bar value be a thread? Anything else is "not found" without asking the backend. */
+export const isThreadId = (id: string) => (USE_MOCK ? /^[\w-]{1,64}$/.test(id) : THREAD_ID.test(id));
 
 // ---- authenticated helpers (client-side only) ------------------------------
 
@@ -56,6 +82,20 @@ async function put<T>(path: string, body: unknown, extraHeaders?: Record<string,
     credentials: "include",
     headers: { "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw Object.assign(new Error((err as { error?: string }).error ?? res.statusText), { status: res.status, data: err });
+  }
+  return res.json();
+}
+
+async function send<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+  const res = await fetch(new URL(`${BASE!.replace(/\/+$/, "")}${path}`), {
+    method,
+    credentials: "include",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -160,7 +200,7 @@ export async function getSitemapEntries(): Promise<SitemapEntries> {
 
 /** Comments only, for expanding them on a card. Unlike getThread this does not count a view. */
 export async function getComments(threadId: string): Promise<Comment[]> {
-  if (USE_MOCK) return mock.thread(threadId)?.comments ?? [];
+  if (USE_MOCK) return proto.comments(threadId);
   // Sent with the login cookie so a member gets their own likes back (likedByMe).
   const data = await authedGet<{ items: Comment[] }>(`/api/threads/${threadId}/comments`);
   return data?.items ?? [];
@@ -173,8 +213,7 @@ export async function getComments(threadId: string): Promise<Comment[]> {
  */
 export async function voteThread(threadId: string, value: VoteValue): Promise<{ score: number; myVote: VoteValue }> {
   if (USE_MOCK) {
-    const current = mock.thread(threadId)?.thread.likeCount ?? 0;
-    return { score: current + value, myVote: value };
+    return { score: proto.scoreOf(threadId) + value, myVote: value };
   }
   const { getVoterId } = await import("./votes");
   const res = await fetch(`${BASE!.replace(/\/+$/, "")}/api/threads/${threadId}/vote`, {
@@ -195,47 +234,71 @@ export type MeResponse = {
   email: string;
   verified: boolean;
   unread: number;
+  isAdmin?: boolean; // the linked AuditProRx account has the admin role
   profile: MeProfile | null;
   votes?: Record<string, VoteValue>; // thread id -> this member's vote
   likedComments?: string[]; // ids of the comments this member liked
 };
 
 export async function getMe(): Promise<MeResponse | null> {
-  if (USE_MOCK) {
-    return { id: "mock", email: "mock@example.com", verified: true, unread: 0, profile: { username: "mock_user", role: "pharmacist", favoriteCategoryIds: [] } };
-  }
+  if (USE_MOCK) return proto.me();
   return authedGet<MeResponse>("/api/me");
 }
 
 // `scores` lists the threads whose score changed when this browser's votes were merged into the
 // account (thread id -> new score), so the cards already on screen can be corrected in place.
-type SignInResponse = { user: { id: string; hasProfile: boolean }; scores?: Record<string, number> };
+type SignInResponse =
+  | { user: { id: string; hasProfile: boolean }; scores?: Record<string, number>; otpRequired?: false }
+  | { otpRequired: true; otpToken: string };
 export type SignedIn = { id: string; hasProfile: boolean; scores?: Record<string, number> };
+
+/**
+ * What the first sign-in step answers for an admin account: nobody is signed in yet, a 6-digit code
+ * has been emailed, and `otpToken` is what the code step sends back with it.
+ */
+export type CodeNeeded = { otpRequired: true; otpToken: string };
+
+const afterFirstStep = (data: SignInResponse): SignedIn | CodeNeeded =>
+  data.otpRequired ? { otpRequired: true, otpToken: data.otpToken } : { ...data.user, scores: data.scores };
 
 /** This browser's visitor id. Sent at sign-in so votes cast before signing in move to the account. */
 async function deviceId(): Promise<string> {
   return (await import("./votes")).getVoterId();
 }
 
-export async function signInEmail(email: string, password: string): Promise<SignedIn> {
-  if (USE_MOCK) return { id: "mock", hasProfile: true };
-  const data = await post<SignInResponse>("/api/auth/login", { email, password, deviceId: await deviceId() });
+export async function signInEmail(email: string, password: string): Promise<SignedIn | CodeNeeded> {
+  if (USE_MOCK) return afterFirstStep(await fake(() => proto.login(email)));
+  return afterFirstStep(await post<SignInResponse>("/api/auth/login", { email, password, deviceId: await deviceId() }));
+}
+
+export async function signInGoogle(idToken: string): Promise<SignedIn | CodeNeeded> {
+  if (USE_MOCK) return afterFirstStep(await fake(() => proto.google()));
+  return afterFirstStep(await post<SignInResponse>("/api/auth/google", { idToken, deviceId: await deviceId() }));
+}
+
+/** The admin's second step: the emailed code. A correct code signs them in. */
+export async function verifySignInCode(otpToken: string, code: string): Promise<SignedIn> {
+  if (USE_MOCK) return (await fake(() => proto.verifyOtp(otpToken, code))).user;
+  const data = await post<{ user: { id: string; hasProfile: boolean }; scores?: Record<string, number> }>(
+    "/api/auth/otp/verify",
+    { otpToken, code, deviceId: await deviceId() },
+  );
   return { ...data.user, scores: data.scores };
 }
 
-export async function signInGoogle(idToken: string): Promise<SignedIn> {
-  if (USE_MOCK) return { id: "mock", hasProfile: true };
-  const data = await post<SignInResponse>("/api/auth/google", { idToken, deviceId: await deviceId() });
-  return { ...data.user, scores: data.scores };
+/** Email a fresh code. The server refuses this within 60 seconds of the last one. */
+export async function resendSignInCode(otpToken: string): Promise<void> {
+  if (USE_MOCK) return void (await fake(() => proto.resendOtp(otpToken)));
+  await post("/api/auth/otp/resend", { otpToken });
 }
 
 export async function signOut(): Promise<void> {
-  if (USE_MOCK) return;
+  if (USE_MOCK) return proto.logout();
   await fetch(new URL(`${BASE!.replace(/\/+$/, "")}/api/auth/logout`), { method: "POST", credentials: "include" });
 }
 
 export async function putProfile(username: string, role: string, favoriteCategoryIds: string[]): Promise<void> {
-  if (USE_MOCK) return;
+  if (USE_MOCK) return fake(() => proto.saveProfile(username, role, favoriteCategoryIds));
   await put("/api/me/profile", { username, role, favoriteCategoryIds });
 }
 
@@ -288,13 +351,21 @@ export async function postThread(
   body: string,
   imageUrl?: string,
 ): Promise<{ id: string }> {
-  if (USE_MOCK) return { id: `mock-${Date.now()}` };
+  if (USE_MOCK) return fake(() => proto.createThread(categorySlug, title, body, imageUrl));
   return post<{ id: string }>("/api/threads", { categorySlug, title, body, imageUrl });
 }
 
 /** Upload an image file and return its public URL. */
 export async function uploadImage(file: File): Promise<string> {
-  if (USE_MOCK) return URL.createObjectURL(file);
+  if (USE_MOCK) {
+    // Kept as a data URL so the picture is still there after a reload of the prototype.
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("Image upload failed."));
+      reader.readAsDataURL(file);
+    });
+  }
 
   // Concatenate, as everywhere else in this file: a leading-slash path would drop the /forum prefix.
   const url = new URL(`${BASE!.replace(/\/+$/, "")}/api/upload/image`);
@@ -311,7 +382,7 @@ export async function uploadImage(file: File): Promise<string> {
 }
 
 export async function postComment(threadId: string, body: string): Promise<{ id: string; createdAt: string }> {
-  if (USE_MOCK) return { id: `mock-c-${Date.now()}`, createdAt: new Date().toISOString() };
+  if (USE_MOCK) return fake(() => proto.addComment(threadId, body));
   return post<{ id: string; createdAt: string }>(`/api/threads/${threadId}/comments`, { body });
 }
 
@@ -346,4 +417,149 @@ export async function lookupPayer(input: LookupInput): Promise<LookupMatch[]> {
       .map((r) => ({ bin, pcn: pcn.toUpperCase(), group: group.toUpperCase(), pbmName: r.pbmName, payerType: r.payerType }));
   }
   return [];
+}
+
+// ---- members-only content, loaded by the browser with the member's login ---------------------
+// The site's own server never receives the login cookie, so it cannot read members-only
+// categories or threads. These three are called from the browser instead.
+
+/** The category list as the signed-in member sees it: the public ones plus the members-only ones. */
+export async function getMemberCategories(): Promise<Category[]> {
+  if (USE_MOCK) return IN_BROWSER ? proto.categories() : mock.categories();
+  return (await authedGet<Category[]>("/api/categories")) ?? [];
+}
+
+/** A thread list read with the member's login, for a members-only category such as How To. */
+export async function getMemberThreads(query: ThreadQuery): Promise<ThreadPage> {
+  const empty: ThreadPage = { items: [], page: query.page, pageSize: 8, total: 0, hasMore: false };
+  if (USE_MOCK) return fake(() => proto.threads(query));
+  const params = new URLSearchParams({ tab: query.tab, page: String(query.page) });
+  if (query.category) params.set("category", query.category);
+  return (await authedGet<ThreadPage>(`/api/threads?${params}`)) ?? empty;
+}
+
+/** One thread read with the member's login. null when it does not exist or this person may not see it. */
+export async function getMemberThread(id: string): Promise<ThreadDetail | null> {
+  if (USE_MOCK) return fake(() => proto.thread(id));
+  if (!THREAD_ID.test(id)) return null;
+  return authedGet<ThreadDetail>(`/api/threads/${id}`);
+}
+
+// ---- announcements (read only, members only) -------------------------------------------------
+
+export async function getAnnouncements(page = 1): Promise<Paged<Announcement>> {
+  if (USE_MOCK) return fake(() => proto.announcements(page));
+  return (
+    (await authedGet<Paged<Announcement>>(`/api/announcements?page=${page}`)) ?? { items: [], page, pageSize: 20, total: 0, hasMore: false }
+  );
+}
+
+export async function getAnnouncement(id: string): Promise<Announcement | null> {
+  if (USE_MOCK) return fake(() => proto.announcement(id));
+  if (!/^[\w-]{1,64}$/.test(id)) return null; // never let an address-bar value become another API path
+  return authedGet<Announcement>(`/api/announcements/${id}`);
+}
+
+// ---- reports ---------------------------------------------------------------------------------
+
+/** File a report on a thread. The server answers 409 when this member already has one open. */
+export async function reportThread(threadId: string, reason: ReportReason): Promise<void> {
+  if (USE_MOCK) return void (await fake(() => proto.report(threadId, reason)));
+  await send("POST", `/api/threads/${threadId}/report`, { reason });
+}
+
+// ---- admin -----------------------------------------------------------------------------------
+// Every call below needs an admin session; the backend refuses anyone else with 403. Each one
+// answers with the changed row, so the screen never has to ask again.
+
+export type ThreadEdit = { title: string; body: string; categorySlug: string; imageUrl?: string | null };
+
+export async function adminEditThread(id: string, input: ThreadEdit): Promise<ThreadRow & { body: string }> {
+  if (USE_MOCK) return fake(() => proto.editThread(id, input));
+  return send("PUT", `/api/admin/threads/${id}`, input);
+}
+
+export async function adminPinThread(id: string, pinned: boolean): Promise<ThreadRow> {
+  if (USE_MOCK) return fake(() => proto.pinThread(id, pinned));
+  return send("PUT", `/api/admin/threads/${id}/pin`, { pinned });
+}
+
+export async function adminLockThread(id: string, locked: boolean): Promise<ThreadRow> {
+  if (USE_MOCK) return fake(() => proto.lockThread(id, locked));
+  return send("PUT", `/api/admin/threads/${id}/lock`, { locked });
+}
+
+export async function adminDeleteThread(id: string): Promise<void> {
+  if (USE_MOCK) return void (await fake(() => proto.deleteThread(id)));
+  await send("DELETE", `/api/admin/threads/${id}`);
+}
+
+export async function adminRestoreThread(id: string): Promise<ThreadRow> {
+  if (USE_MOCK) return fake(() => proto.restoreThread(id));
+  return send("POST", `/api/admin/threads/${id}/restore`);
+}
+
+const emptyPage = <T,>(page: number): Paged<T> => ({ items: [], page, pageSize: 20, total: 0, hasMore: false });
+
+export async function adminDeletedThreads(page = 1): Promise<Paged<ThreadRow>> {
+  if (USE_MOCK) return fake(() => proto.deletedThreads(page));
+  return (await authedGet<Paged<ThreadRow>>(`/api/admin/threads?deleted=true&page=${page}`)) ?? emptyPage(page);
+}
+
+export async function adminDeleteComment(id: string): Promise<void> {
+  if (USE_MOCK) return void (await fake(() => proto.deleteComment(id)));
+  await send("DELETE", `/api/admin/comments/${id}`);
+}
+
+export async function adminRestoreComment(id: string): Promise<Comment> {
+  if (USE_MOCK) return fake(() => proto.restoreComment(id));
+  return send("POST", `/api/admin/comments/${id}/restore`);
+}
+
+export async function adminReports(status: ReportStatus, page = 1): Promise<Paged<Report>> {
+  if (USE_MOCK) return fake(() => proto.reports(status, page));
+  return (await authedGet<Paged<Report>>(`/api/admin/reports?status=${status}&page=${page}`)) ?? emptyPage(page);
+}
+
+export async function adminResolveReport(id: string, action: "dismiss" | "delete_content"): Promise<Report> {
+  if (USE_MOCK) return fake(() => proto.resolveReport(id, action));
+  return send("PUT", `/api/admin/reports/${id}`, { action });
+}
+
+export async function adminMembers(q: string, page = 1): Promise<Paged<AdminMember>> {
+  if (USE_MOCK) return fake(() => proto.members(q, page));
+  const params = new URLSearchParams({ q, page: String(page) });
+  return (await authedGet<Paged<AdminMember>>(`/api/admin/members?${params}`)) ?? emptyPage(page);
+}
+
+export async function adminSetMemberStatus(id: string, status: AdminMember["status"]): Promise<AdminMember> {
+  if (USE_MOCK) return fake(() => proto.setMemberStatus(id, status));
+  return send("PUT", `/api/admin/members/${id}/status`, { status });
+}
+
+export async function adminCategories(): Promise<AdminCategory[]> {
+  if (USE_MOCK) return fake(() => proto.adminCategories());
+  return (await authedGet<AdminCategory[]>("/api/admin/categories")) ?? [];
+}
+
+export async function adminCreateCategory(input: CategoryInput): Promise<AdminCategory> {
+  if (USE_MOCK) return fake(() => proto.createCategory(input));
+  return send("POST", "/api/admin/categories", input);
+}
+
+export async function adminUpdateCategory(id: string, input: CategoryInput): Promise<AdminCategory> {
+  if (USE_MOCK) return fake(() => proto.updateCategory(id, input));
+  return send("PUT", `/api/admin/categories/${id}`, input);
+}
+
+export async function adminOrderCategories(ids: string[]): Promise<AdminCategory[]> {
+  if (USE_MOCK) return fake(() => proto.orderCategories(ids));
+  return send("PUT", "/api/admin/categories/order", { ids });
+}
+
+export async function adminLog(page = 1, action = ""): Promise<Paged<LogEntry>> {
+  if (USE_MOCK) return fake(() => proto.log(page, action));
+  const params = new URLSearchParams({ page: String(page) });
+  if (action) params.set("action", action);
+  return (await authedGet<Paged<LogEntry>>(`/api/admin/log?${params}`)) ?? emptyPage(page);
 }
