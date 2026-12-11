@@ -100,6 +100,31 @@ export const notifications = createStore<{ unread: number; items: NotificationIt
   items: null,
 });
 
+/**
+ * What an admin changed on a thread during this visit (pin, lock, edit, delete). Cards and the
+ * thread page lay this over the copy they were rendered with, so the change shows everywhere at once.
+ */
+export type ThreadChange = Partial<
+  Pick<ThreadRow, "title" | "excerpt" | "imageUrl" | "category" | "isPinned" | "isLocked" | "editedAt">
+> & { body?: string; deleted?: boolean };
+
+export const threadChanges = createStore<Record<string, ThreadChange>>({});
+
+/** Ids of comments an admin deleted during this visit. */
+export const removedComments = createStore<Record<string, true>>({});
+
+const NO_CHANGE: ThreadChange = {};
+
+/** A thread with this visit's admin changes applied. `deleted` is true once it has been removed. */
+export function useLiveThread<T extends ThreadRow>(thread: T): T & { deleted?: boolean } {
+  const change = useStore(threadChanges, (all) => all[thread.id] ?? NO_CHANGE, NO_CHANGE);
+  return change === NO_CHANGE ? thread : { ...thread, ...change };
+}
+
+export function changeThread(id: string, change: ThreadChange) {
+  threadChanges.update((all) => ({ ...all, [id]: { ...all[id], ...change } }));
+}
+
 /** Forget everything that belongs to a member. Called on sign-in, sign-out, and account change. */
 export function resetMemberData() {
   memberVotes.set(null);

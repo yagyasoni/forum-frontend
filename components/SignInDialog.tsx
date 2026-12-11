@@ -2,12 +2,23 @@
 
 // One dialog for the whole app. Any button that needs an account calls open().
 // Real auth: email/password via POST /api/auth/login; Google via POST /api/auth/google.
+// An admin account gets one more step: a 6-digit code sent by email (POST /api/auth/otp/verify).
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, Loader2, X } from "lucide-react";
+import { ArrowLeft, Loader2, ShieldCheck, X } from "lucide-react";
 import Logo from "./Logo";
 import ProfileForm from "./ProfileForm";
-import { signInEmail, signInGoogle, putProfile } from "@/lib/api";
+import {
+  IS_MOCK,
+  putProfile,
+  resendSignInCode,
+  signInEmail,
+  signInGoogle,
+  verifySignInCode,
+  type CodeNeeded,
+  type SignedIn,
+} from "@/lib/api";
+import { DEMO_ADMIN_EMAIL, DEMO_CODE } from "@/lib/admin-mock";
 import { applyScores } from "@/lib/live";
 import { useMemberRefresh } from "@/lib/member";
 
@@ -15,7 +26,9 @@ const SignInContext = createContext<() => void>(() => {});
 
 export const useSignIn = () => useContext(SignInContext);
 
-type Step = "choose" | "password" | "setup";
+type Step = "choose" | "password" | "code" | "setup";
+
+const RESEND_WAIT = 60; // seconds; the server refuses a new code sooner than this
 
 export function SignInProvider({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -25,14 +38,54 @@ export function SignInProvider({ children }: { children: ReactNode }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The admin code step: the token from the first step, the typed code, and the resend countdown.
+  const [otpToken, setOtpToken] = useState("");
+  const [code, setCode] = useState("");
+  const [resendIn, setResendIn] = useState(0);
+  const [resent, setResent] = useState(false);
 
-  const open = useCallback(() => {
+  const clear = useCallback(() => {
     setStep("choose");
     setEmail("");
     setPassword("");
     setError(null);
-    ref.current?.showModal();
+    setOtpToken("");
+    setCode("");
+    setResendIn(0);
+    setResent(false);
   }, []);
+
+  const open = useCallback(() => {
+    clear();
+    ref.current?.showModal();
+  }, [clear]);
+
+  // Count the resend wait down, one second at a time.
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  /** After the first step: an admin goes to the code screen, a new member to setup, anyone else is in. */
+  function afterFirstStep(result: SignedIn | CodeNeeded) {
+    if ("otpRequired" in result) {
+      setOtpToken(result.otpToken);
+      setCode("");
+      setError(null);
+      setResent(false);
+      setResendIn(RESEND_WAIT);
+      setStep("code");
+      return;
+    }
+    applyScores(result.scores); // scores the server corrected while merging this browser's votes
+    if (!result.hasProfile) {
+      setStep("setup");
+    } else {
+      refresh();
+      close();
+    }
+  }
 
   const close = useCallback(() => ref.current?.close(), []);
 
@@ -48,6 +101,17 @@ export function SignInProvider({ children }: { children: ReactNode }) {
   }, []);
 
   async function handleGoogleClick() {
+    if (IS_MOCK) {
+      // Prototype: no Google window, the sample Google member is signed in.
+      setSubmitting(true);
+      setError(null);
+      try {
+        afterFirstStep(await signInGoogle("prototype"));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
     const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
     if (!clientId) {
       setError("Google sign-in is not configured for this environment.");
@@ -68,14 +132,7 @@ export function SignInProvider({ children }: { children: ReactNode }) {
       callback: async (response: { credential: string }) => {
         clearTimeout(resetTimeout);
         try {
-          const result = await signInGoogle(response.credential);
-          applyScores(result.scores); // scores the server corrected while merging this browser's votes
-          if (!result.hasProfile) {
-            setStep("setup");
-          } else {
-            refresh();
-            close();
-          }
+          afterFirstStep(await signInGoogle(response.credential));
         } catch (err: unknown) {
           setError(err instanceof Error ? err.message : "Google sign-in failed.");
         } finally {
@@ -112,18 +169,43 @@ export function SignInProvider({ children }: { children: ReactNode }) {
     setSubmitting(true);
     setError(null);
     try {
-      const result = await signInEmail(email.trim(), password);
-      applyScores(result.scores); // scores the server corrected while merging this browser's votes
-      if (!result.hasProfile) {
-        setStep("setup");
-      } else {
-        refresh();
-        close();
-      }
+      afterFirstStep(await signInEmail(email.trim(), password));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Invalid email or password.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function submitCode(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (code.length !== 6 || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    setResent(false);
+    try {
+      const result = await verifySignInCode(otpToken, code);
+      applyScores(result.scores);
+      refresh(); // an admin gets a default username, so there is no setup step
+      close();
+    } catch (err: unknown) {
+      setCode("");
+      setError(err instanceof Error && err.message.includes(" ") ? err.message : "That code is not right. Try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resendCode() {
+    if (resendIn > 0 || submitting) return;
+    setError(null);
+    try {
+      await resendSignInCode(otpToken);
+      setCode("");
+      setResent(true);
+      setResendIn(RESEND_WAIT);
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message.includes(" ") ? err.message : "Could not send a new code. Try again.");
     }
   }
 
@@ -135,12 +217,7 @@ export function SignInProvider({ children }: { children: ReactNode }) {
         onClick={(e) => {
           if (e.target === ref.current) close();
         }}
-        onClose={() => {
-          setStep("choose");
-          setEmail("");
-          setPassword("");
-          setError(null);
-        }}
+        onClose={clear}
         className="m-auto w-[min(92vw,420px)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/50"
       >
         <div className="p-6">
@@ -218,6 +295,15 @@ export function SignInProvider({ children }: { children: ReactNode }) {
                 <button type="submit" disabled={submitting} className="btn-primary mt-1 h-10">
                   {submitting ? "Signing in…" : "Sign in"}
                 </button>
+                {IS_MOCK && (
+                  <p className="rounded-md bg-bg px-3 py-2 text-xs leading-5 text-muted">
+                    Prototype: any email and password signs in as a member. Use{" "}
+                    <button type="button" onClick={() => { setEmail(DEMO_ADMIN_EMAIL); setPassword("prototype"); }} className="cursor-pointer font-medium text-fg underline">
+                      {DEMO_ADMIN_EMAIL}
+                    </button>{" "}
+                    to sign in as an admin.
+                  </p>
+                )}
               </form>
 
               <button
@@ -227,6 +313,66 @@ export function SignInProvider({ children }: { children: ReactNode }) {
               >
                 <ArrowLeft size={13} /> Other sign-in options
               </button>
+            </>
+          )}
+
+          {step === "code" && (
+            <>
+              <h2 className="mt-4 flex items-center gap-2 text-lg font-semibold tracking-tight">
+                <ShieldCheck size={18} className="text-accent" /> Enter your sign-in code
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-muted">
+                Admin accounts need one more step. We emailed a 6-digit code to{" "}
+                <span className="font-medium text-fg">{email.trim() || "the address on your AuditProRx account"}</span>. It
+                works for 10 minutes.
+              </p>
+
+              <form onSubmit={submitCode} className="mt-5 flex flex-col gap-3">
+                <label className="block">
+                  <span className="text-xs font-medium">6-digit code</span>
+                  <input
+                    value={code}
+                    onChange={(e) => {
+                      setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      setError(null);
+                    }}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    placeholder="000000"
+                    aria-label="6-digit code"
+                    className="input mt-1.5 h-11 text-center font-mono text-lg tracking-[0.4em]"
+                  />
+                </label>
+                {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+                {resent && !error && <p className="text-xs text-accent">A new code is on its way.</p>}
+                <button type="submit" disabled={submitting || code.length !== 6} className="btn-primary mt-1 h-10">
+                  {submitting ? "Checking…" : "Verify and sign in"}
+                </button>
+                {IS_MOCK && (
+                  <p className="rounded-md bg-bg px-3 py-2 text-xs leading-5 text-muted">
+                    Prototype: no email is sent. The code is <span className="font-mono font-medium text-fg">{DEMO_CODE}</span>.
+                  </p>
+                )}
+              </form>
+
+              <div className="mt-4 flex items-center justify-between gap-3 text-xs text-muted">
+                <button
+                  type="button"
+                  onClick={() => { setStep("choose"); setError(null); setCode(""); }}
+                  className="inline-flex cursor-pointer items-center gap-1 hover:text-fg"
+                >
+                  <ArrowLeft size={13} /> Use a different account
+                </button>
+                <button
+                  type="button"
+                  onClick={resendCode}
+                  disabled={resendIn > 0}
+                  className="cursor-pointer tabular-nums hover:text-fg disabled:cursor-default disabled:hover:text-muted"
+                >
+                  {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
+                </button>
+              </div>
             </>
           )}
 

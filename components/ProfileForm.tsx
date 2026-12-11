@@ -24,10 +24,13 @@ function randomAnonName() {
 export default function ProfileForm({
   initial,
   submitLabel,
+  hideRole,
   onSubmit,
 }: {
   initial?: Profile;
   submitLabel: string;
+  hideRole?: boolean; // an admin shows the Admin badge, not a role, so there is nothing to choose
+
   onSubmit: (profile: Profile) => void | Promise<void>;
 }) {
   const startsAnonymous = ANON.test(initial?.username ?? "");
@@ -139,16 +142,18 @@ export default function ProfileForm({
         </span>
       </div>
 
-      <label className="block">
-        <span className="text-xs font-medium">I am a</span>
-        <select value={role} onChange={(e) => setRole(e.target.value as Role)} className="input mt-1.5">
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {ROLE_LABEL[r]}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!hideRole && (
+        <label className="block">
+          <span className="text-xs font-medium">I am a</span>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)} className="input mt-1.5">
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {categories.length > 0 && (
         <fieldset>

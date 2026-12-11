@@ -7,7 +7,9 @@
 
 import { useEffect, type ReactNode } from "react";
 import {
+  IS_MOCK,
   getMe,
+  getMemberCategories,
   getMeNotifications,
   getMePosts,
   getMeSaved,
@@ -18,6 +20,7 @@ import {
   putSave,
   signOut as apiSignOut,
 } from "./api";
+import { overlay as prototypeOverlay } from "./admin-mock";
 import {
   NO_COMMENTS,
   NO_THREADS,
@@ -29,18 +32,20 @@ import {
   memberVotes,
   myThreads,
   notifications,
+  removedComments,
   resetMemberData,
   savedThreads,
+  threadChanges,
   useStore,
   type LikeState,
   type NotificationItem,
 } from "./live";
-import type { Comment, Role, ThreadRow } from "./types";
+import type { Category, Comment, Role, ThreadRow } from "./types";
 import { textToHtml } from "./utils";
 import { clearLocalVotes, type VoteValue } from "./votes";
 
 export type Profile = { username: string; role: Role; favoriteCategoryIds: string[] };
-export type Member = { email: string; verified: boolean; profile: Profile };
+export type Member = { email: string; verified: boolean; isAdmin: boolean; profile: Profile };
 export type Notification = NotificationItem;
 
 // ---- session ---------------------------------------------------------------------------------
@@ -64,6 +69,7 @@ async function loadMember() {
       member = {
         email: raw.email,
         verified: raw.verified,
+        isAdmin: !!raw.isAdmin,
         profile: {
           username: raw.profile.username,
           role: raw.profile.role as Role,
@@ -78,7 +84,11 @@ async function loadMember() {
     // not reachable or not signed in: treat as a visitor
   }
   if (check !== latestCheck) return; // a newer check, or a sign-out, has taken over
-  if (session.get().member?.email !== member?.email) resetMemberData(); // a different person
+  if (session.get().member?.email !== member?.email) {
+    resetMemberData(); // a different person
+    memberCategories.set(null);
+  }
+  if (IS_MOCK) loadPrototype();
   notifications.update((n) => ({ ...n, unread }));
   if (votes) {
     // The server knows this member's votes (votes cast before signing in were moved to the
@@ -88,6 +98,18 @@ async function loadMember() {
   }
   if (liked) memberLikes.set(Object.fromEntries(liked.map((commentId) => [commentId, true as const])));
   session.set({ member, loading: false });
+}
+
+/**
+ * Prototype only. The sample pages are rendered without knowing what was changed in this browser,
+ * so what the stand-in backend remembers (admin changes, comments, posts) is laid over them here.
+ */
+function loadPrototype() {
+  const saved = prototypeOverlay();
+  threadChanges.set(saved.changes);
+  removedComments.set(saved.removedComments);
+  addedComments.set(saved.comments);
+  createdThreads.set(saved.publicThreads);
 }
 
 /** Wraps the app once in layout.tsx and loads the session. */
@@ -130,8 +152,39 @@ export async function signOut(): Promise<void> {
   await apiSignOut();
   latestCheck++; // any session check still on its way must not sign the member back in
   resetMemberData();
+  memberCategories.set(null);
   clearLocalVotes(); // the arrows shown were this member's votes
   session.set({ member: null, loading: false });
+  if (IS_MOCK) loadPrototype();
+}
+
+// ---- categories ------------------------------------------------------------------------------
+
+// The site's server lists categories without knowing who is reading, so it only has the public
+// ones. A member's browser asks again with their login and also gets the members-only ones (How To).
+const memberCategories = createStore<Category[] | null>(null);
+let categoriesRequest: Promise<void> | null = null;
+
+/** Read the member's category list again. Called after an admin changes a category. */
+export function refreshCategories(): Promise<void> {
+  categoriesRequest ??= getMemberCategories()
+    .then((list) => memberCategories.set(list))
+    .catch(() => {})
+    .finally(() => {
+      categoriesRequest = null;
+    });
+  return categoriesRequest;
+}
+
+/** The categories to show: the server's public list for visitors, the member's own list once it has loaded. */
+export function useCategories(fromServer: Category[]): Category[] {
+  const member = useMember();
+  const mine = useStore(memberCategories, (v) => v, null);
+  const personal = !!member || IS_MOCK; // the prototype keeps its categories in the browser for everyone
+  useEffect(() => {
+    if (personal && memberCategories.get() === null) refreshCategories();
+  }, [personal, member]);
+  return personal && mine ? mine : fromServer;
 }
 
 // ---- saved threads ---------------------------------------------------------------------------
@@ -226,7 +279,7 @@ export async function createPost(input: {
       excerpt: text.replace(/\s+/g, " ").slice(0, 180),
       imageUrl: input.imageUrl,
       category: input.category,
-      author: { username: member.profile.username, role: member.profile.role, verified: member.verified },
+      author: { username: member.profile.username, role: member.profile.role, verified: member.verified, admin: member.isAdmin },
       isPinned: false,
       isLocked: false,
       viewCount: 0,
@@ -265,7 +318,7 @@ export async function addComment(threadId: string, text: string): Promise<void> 
   const trimmed = text.trim();
   const pending: Comment = {
     id: `pending-${Date.now()}`,
-    author: { username: member.profile.username, role: member.profile.role, verified: member.verified },
+    author: { username: member.profile.username, role: member.profile.role, verified: member.verified, admin: member.isAdmin },
     body: textToHtml(trimmed),
     likeCount: 0,
     createdAt: new Date().toISOString(),

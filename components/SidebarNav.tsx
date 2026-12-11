@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Home, LogIn } from "lucide-react";
+import { Home, LogIn, Megaphone, ShieldCheck } from "lucide-react";
 import { SignInButton } from "./SignInDialog";
-import { useMember } from "@/lib/member";
-import { MEMBER_CATEGORIES } from "@/lib/member-mock";
+import { useCategories, useMember } from "@/lib/member";
 import type { Category } from "@/lib/types";
 import { cx } from "@/lib/utils";
 
@@ -13,14 +12,31 @@ const DOTS = ["bg-teal-500", "bg-sky-500", "bg-violet-500", "bg-amber-500", "bg-
 
 export default function SidebarNav({ categories: visitorCategories }: { categories: Category[] }) {
   const member = useMember();
-  const categories = member ? memberCategories(visitorCategories, member.profile.favoriteCategoryIds) : visitorCategories;
-  const onHome = usePathname() === "/";
+  // Members get their own list, which also has the members-only categories such as How To.
+  const all = useCategories(visitorCategories);
+  const categories = member ? favoritesFirst(all, member.profile.favoriteCategoryIds) : all;
+  const path = usePathname();
+  const onHome = path === "/";
   const activeCategory = useSearchParams().get("category");
   return (
     <nav className="flex flex-col gap-5">
       <Link href="/" className={cx("nav-item", onHome && !activeCategory && "nav-item-active")}>
         <Home size={18} /> Home
       </Link>
+
+      {/* Members only: AuditProRx announcements (read only), and the admin page for admins. */}
+      {member && (
+        <div className="-mt-4 flex flex-col gap-0.5">
+          <Link href="/announcements" className={cx("nav-item", path.startsWith("/announcements") && "nav-item-active")}>
+            <Megaphone size={18} /> Announcements
+          </Link>
+          {member.isAdmin && (
+            <Link href="/admin" className={cx("nav-item", path.startsWith("/admin") && "nav-item-active")}>
+              <ShieldCheck size={18} /> Admin
+            </Link>
+          )}
+        </div>
+      )}
 
       <div>
         <p className="section-label px-3">Categories</p>
@@ -60,8 +76,7 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
   );
 }
 
-/** What a member sees: favorites first, then the rest, then the members-only categories. */
-function memberCategories(visitorCategories: Category[], favorites: string[]) {
-  const all = [...visitorCategories, ...MEMBER_CATEGORIES.filter((m) => !visitorCategories.some((c) => c.slug === m.slug))];
+/** A member's favorites first, then the rest in the forum's own order. */
+function favoritesFirst(all: Category[], favorites: string[]) {
   return [...all.filter((c) => favorites.includes(c.id)), ...all.filter((c) => !favorites.includes(c.id))];
 }

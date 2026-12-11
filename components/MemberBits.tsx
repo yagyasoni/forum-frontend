@@ -11,8 +11,9 @@ import Logo from "./Logo";
 import { SignInButton, useSignIn } from "./SignInDialog";
 import ThreadCard from "./ThreadCard";
 import { toggleSaved, useCreatedPosts, useMember, useMemberLoading, useSaved } from "@/lib/member";
-import type { ThreadRow } from "@/lib/types";
-import { cx } from "@/lib/utils";
+import { reportThread } from "@/lib/api";
+import { REASON_LABEL, type ReportReason, type ThreadRow } from "@/lib/types";
+import { cx, writeErrorMessage } from "@/lib/utils";
 
 /** False on the server and the first paint, true once the browser state has been read. */
 export function useHydrated() {
@@ -111,19 +112,31 @@ export function SaveButton({ thread, className }: { thread: ThreadRow; className
   );
 }
 
-const REASONS = ["Patient information (PHI)", "Spam or advertising", "Harassment or abuse", "Something else"];
+const REASONS = Object.keys(REASON_LABEL) as ReportReason[];
 
-/** Report on the thread page: a short reason dialog. Prototype: nothing is sent anywhere. */
-export function ReportButton({ className }: { className?: string }) {
+/** Report on the thread page: a short reason dialog. The report goes to the admins' Reports list. */
+export function ReportButton({ threadId, className }: { threadId: string; className?: string }) {
   const member = useMember();
   const signIn = useSignIn();
   const ref = useRef<HTMLDialogElement>(null);
-  const [reason, setReason] = useState(REASONS[0]);
-  const [sent, setSent] = useState(false);
+  const [reason, setReason] = useState<ReportReason>(REASONS[0]);
+  const [state, setState] = useState<"form" | "sending" | "sent" | "already">("form");
+  const [error, setError] = useState<string | null>(null);
 
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSent(true);
+    if (state === "sending") return;
+    setState("sending");
+    setError(null);
+    try {
+      await reportThread(threadId, reason);
+      setState("sent");
+    } catch (err) {
+      // 409: this member already has an open report on this thread.
+      if ((err as { status?: number }).status === 409) return setState("already");
+      setState("form");
+      setError(writeErrorMessage(err));
+    }
   }
 
   return (
@@ -138,7 +151,10 @@ export function ReportButton({ className }: { className?: string }) {
         onClick={(e) => {
           if (e.target === ref.current) ref.current.close(); // click on the backdrop closes
         }}
-        onClose={() => setSent(false)}
+        onClose={() => {
+          setState("form");
+          setError(null);
+        }}
         className="m-auto w-[min(92vw,380px)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/50"
       >
         <div className="p-5">
@@ -154,20 +170,22 @@ export function ReportButton({ className }: { className?: string }) {
             </button>
           </div>
 
-          {sent ? (
+          {state === "sent" || state === "already" ? (
             <p className="mt-4 flex items-center gap-2 text-sm">
-              <Check size={16} className="text-accent" /> Thanks. A moderator will take a look.
+              <Check size={16} className="shrink-0 text-accent" />
+              {state === "sent" ? "Thanks. A moderator will take a look." : "You have already reported this thread. A moderator will take a look."}
             </p>
           ) : (
             <form onSubmit={submit} className="mt-3 flex flex-col gap-1">
               {REASONS.map((r) => (
                 <label key={r} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-sm hover:bg-bg">
                   <input type="radio" name="reason" checked={reason === r} onChange={() => setReason(r)} className="accent-current" />
-                  {r}
+                  {REASON_LABEL[r]}
                 </label>
               ))}
-              <button type="submit" className="btn-primary mt-3">
-                Send report
+              {error && <p className="px-2 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+              <button type="submit" disabled={state === "sending"} className="btn-primary mt-3">
+                {state === "sending" ? "Sending…" : "Send report"}
               </button>
             </form>
           )}
@@ -190,6 +208,26 @@ export function MembersOnly({ title, children }: { title: string; children: Reac
       <p className="mt-1 text-sm text-muted">Sign in with AuditProRx or Google to continue.</p>
       <SignInButton className="btn-primary mt-4">Sign in</SignInButton>
     </div>
+  );
+}
+
+/** Shown on admin pages to anyone who is not an admin. The backend refuses them as well. */
+export function AdminOnly({ children }: { children: ReactNode }) {
+  const member = useMember();
+  return (
+    <MembersOnly title="Sign in to continue">
+      {member?.isAdmin ? (
+        children
+      ) : (
+        <div className="card px-6 py-12 text-center">
+          <p className="font-medium">This page is for admins</p>
+          <p className="mt-1 text-sm text-muted">Your account does not have admin access to the forum.</p>
+          <Link href="/" className="btn-primary mt-4">
+            Back to Home
+          </Link>
+        </div>
+      )}
+    </MembersOnly>
   );
 }
 

@@ -3,11 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { BadgeCheck, Check } from "lucide-react";
+import { RoleTag } from "./AuthorLine";
 import Avatar from "./Avatar";
 import ProfileForm from "./ProfileForm";
 import ThreadCard from "./ThreadCard";
 import { updateProfile, useMember, usePosts, useSaved } from "@/lib/member";
-import { ROLE_LABEL, type ThreadRow } from "@/lib/types";
+import type { ThreadRow } from "@/lib/types";
 
 function Threads({ threads, empty, hint }: { threads: ThreadRow[]; empty: string; hint: string }) {
   if (threads.length === 0) {
@@ -55,8 +56,8 @@ export function ProfileCard() {
         <div className="min-w-0 text-sm">
           <p className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold">{member.profile.username}</span>
-            <span className="text-muted">{ROLE_LABEL[member.profile.role]}</span>
-            {member.verified && (
+            <RoleTag author={{ role: member.profile.role, admin: member.isAdmin }} />
+            {member.verified && !member.isAdmin && (
               <span className="inline-flex items-center gap-0.5 text-xs text-accent">
                 <BadgeCheck size={13} /> Verified Pharmacy
               </span>
@@ -71,6 +72,7 @@ export function ProfileCard() {
           key={member.email}
           initial={member.profile}
           submitLabel="Save changes"
+          hideRole={member.isAdmin}
           onSubmit={async (profile) => {
             setError(null);
             try {

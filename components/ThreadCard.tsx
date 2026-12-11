@@ -3,21 +3,23 @@
 import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowBigDown, ArrowBigUp, BadgeCheck, ChevronDown, Eye, Loader2, Lock, MessageSquare, Pin } from "lucide-react";
+import { RoleTag } from "./AuthorLine";
 import Avatar from "./Avatar";
 import CopyLink from "./CopyLink";
 import EmojiPicker from "./EmojiPicker";
 import ImageLightbox from "./ImageLightbox";
 import { SignInButton } from "./SignInDialog";
 import { getComments, voteThread } from "@/lib/api";
-import { memberVotes, mergeComments, scores, uncountedComments, useStore } from "@/lib/live";
+import { memberVotes, mergeComments, removedComments, scores, uncountedComments, useLiveThread, useStore } from "@/lib/live";
 import { addComment, useAddedComments, useMember } from "@/lib/member";
-import { isPrototypeId } from "@/lib/member-mock";
-import { ROLE_LABEL, type Comment, type ThreadRow } from "@/lib/types";
+import type { Comment, ThreadRow } from "@/lib/types";
 import { getLocalVote, setLocalVote, subscribeVotes, type VoteValue } from "@/lib/votes";
 import { compact, cx, timeAgo, writeErrorMessage } from "@/lib/utils";
 
 /** One thread as a card: author line, title, excerpt, optional image, votes, and comments that expand in place. */
-export default function ThreadCard({ thread }: { thread: ThreadRow }) {
+export default function ThreadCard({ thread: given }: { thread: ThreadRow }) {
+  const thread = useLiveThread(given); // with anything an admin changed during this visit
+  const removed = useStore(removedComments, (all) => all, NONE_REMOVED);
   const [open, setOpen] = useState(false);
   const [comments, setComments] = useState<Comment[] | null>(null); // null = not loaded yet
   const [loading, setLoading] = useState(false);
@@ -28,8 +30,14 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
   const member = useMember();
   // Comments this member added anywhere (this card or the thread page) show here at once.
   const added = useAddedComments(thread.id);
-  const shown = mergeComments(comments ?? [], added);
-  const commentCount = thread.commentCount + uncountedComments(thread, added);
+  const shown = mergeComments(comments ?? [], added).filter((c) => !removed[c.id]);
+  // The row's own count, plus this member's new comments, minus loaded ones an admin deleted since.
+  const commentCount = Math.max(
+    0,
+    thread.commentCount +
+      uncountedComments(thread, added.filter((c) => !removed[c.id])) -
+      (comments ?? []).filter((c) => removed[c.id]).length,
+  );
 
   async function submitReply(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -49,9 +57,7 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
   }
 
   async function toggleComments() {
-    if (!open && comments === null && isPrototypeId(thread.id)) {
-      setComments([]); // prototype threads are no longer local; real threads load from server
-    } else if (!open && comments === null) {
+    if (!open && comments === null) {
       setLoading(true);
       try {
         setComments(await getComments(thread.id));
@@ -62,6 +68,8 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
     setOpen((o) => !o);
   }
 
+  if (thread.deleted) return null; // an admin deleted it during this visit
+
   return (
     <article className="rounded-md border border-line bg-surface shadow-xs">
       <div className="p-4">
@@ -70,8 +78,8 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
           <Avatar username={thread.author.username} size="sm" />
           <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted">
             <span className="font-medium text-fg">{thread.author.username}</span>
-            <span>{ROLE_LABEL[thread.author.role]}</span>
-            {thread.author.verified && (
+            <RoleTag author={thread.author} />
+            {thread.author.verified && !thread.author.admin && (
               <span className="inline-flex items-center gap-0.5 text-accent">
                 <BadgeCheck size={13} /> Verified Pharmacy
               </span>
@@ -149,7 +157,7 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
                       <span className="font-medium text-fg">{c.author.username}</span>
-                      <span>{ROLE_LABEL[c.author.role]}</span>
+                      <RoleTag author={c.author} />
                       <span aria-hidden>·</span>
                       <time dateTime={c.createdAt} suppressHydrationWarning>
                         {timeAgo(c.createdAt)}
@@ -197,6 +205,8 @@ export default function ThreadCard({ thread }: { thread: ThreadRow }) {
     </article>
   );
 }
+
+const NONE_REMOVED: Record<string, true> = {};
 
 // One vote request per thread at a time. A click while one is on its way is not dropped: the
 // newest choice is remembered and sent as soon as the first one answers.
@@ -248,7 +258,6 @@ export function VoteButtons({ threadId, score: initialScore }: { threadId: strin
   function cast(next: 1 | -1) {
     const value: VoteValue = vote === next ? 0 : next;
     show({ vote: value, score: score + value - vote }); // arrow and score change right away
-    if (isPrototypeId(threadId)) return; // sample threads are not on the server
     sendVote(threadId, value, { vote, score }, show);
   }
 
