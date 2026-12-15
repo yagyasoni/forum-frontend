@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Home, LogIn, Megaphone, ShieldCheck } from "lucide-react";
 import { SignInButton } from "./SignInDialog";
+import { getAnnouncements } from "@/lib/api";
 import { useCategories, useMember } from "@/lib/member";
 import type { Category } from "@/lib/types";
 import { cx } from "@/lib/utils";
 
+const ANNOUNCEMENTS = "announcements";
 const DOTS = ["bg-teal-500", "bg-sky-500", "bg-violet-500", "bg-amber-500", "bg-rose-500", "bg-emerald-500"];
 
 export default function SidebarNav({ categories: visitorCategories }: { categories: Category[] }) {
@@ -18,6 +21,14 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
   const path = usePathname();
   const onHome = path === "/";
   const activeCategory = useSearchParams().get("category");
+  // Announcements are AuditProRx's published posts, not forum threads, so their count comes from there.
+  const [announcementCount, setAnnouncementCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (!member) return;
+    getAnnouncements(1)
+      .then((p) => setAnnouncementCount(p.total))
+      .catch(() => {});
+  }, [member]);
   return (
     <nav className="flex flex-col gap-5">
       <Link href="/" className={cx("nav-item", onHome && !activeCategory && "nav-item-active")}>
@@ -45,17 +56,18 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
             <li key={c.slug}>
               {/* Long names wrap onto a second line instead of being cut off. */}
               <Link
-                href={`/?category=${c.slug}`}
+                href={c.slug === ANNOUNCEMENTS ? "/announcements" : `/?category=${c.slug}`}
                 className={cx(
                   "nav-item items-start justify-between text-[13px] leading-5",
-                  onHome && activeCategory === c.slug && "nav-item-active",
+                  (c.slug === ANNOUNCEMENTS ? path.startsWith("/announcements") : onHome && activeCategory === c.slug) &&
+                    "nav-item-active",
                 )}
               >
                 <span className="flex min-w-0 items-start gap-2.5">
                   <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", DOTS[i % DOTS.length])} />
                   <span>{c.name}</span>
                 </span>
-                <span className="shrink-0 pl-2 text-xs tabular-nums opacity-70">{c.threadCount}</span>
+                <span className="shrink-0 pl-2 text-xs tabular-nums opacity-70">{c.slug === ANNOUNCEMENTS ? (announcementCount ?? c.threadCount) : c.threadCount}</span>
               </Link>
             </li>
           ))}
