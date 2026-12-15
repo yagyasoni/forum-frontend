@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowBigDown, ArrowBigUp, BadgeCheck, ChevronDown, Eye, Loader2, Lock, MessageSquare, Pin } from "lucide-react";
 import { RoleTag } from "./AuthorLine";
@@ -17,7 +17,7 @@ import { getLocalVote, setLocalVote, subscribeVotes, type VoteValue } from "@/li
 import { compact, cx, timeAgo, writeErrorMessage } from "@/lib/utils";
 
 /** One thread as a card: author line, title, excerpt, optional image, votes, and comments that expand in place. */
-export default function ThreadCard({ thread: given }: { thread: ThreadRow }) {
+export default function ThreadCard({ thread: given, action }: { thread: ThreadRow; action?: ReactNode }) {
   const thread = useLiveThread(given); // with anything an admin changed during this visit
   const removed = useStore(removedComments, (all) => all, NONE_REMOVED);
   const [open, setOpen] = useState(false);
@@ -136,6 +136,7 @@ export default function ThreadCard({ thread: given }: { thread: ThreadRow }) {
             url={`${typeof window !== "undefined" ? window.location.origin : ""}/t/${thread.id}`}
             className="btn-ghost h-7 gap-1 px-2 text-xs"
           />
+          {action}
           <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted tabular-nums">
             <Eye size={14} /> {compact(thread.viewCount)}
           </span>

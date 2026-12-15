@@ -6,11 +6,13 @@ import { BadgeCheck, Check } from "lucide-react";
 import { RoleTag } from "./AuthorLine";
 import Avatar from "./Avatar";
 import ProfileForm from "./ProfileForm";
+import DeletePostButton from "./DeletePostButton";
 import ThreadCard from "./ThreadCard";
+import { threadChanges, useStore, type ThreadChange } from "@/lib/live";
 import { updateProfile, useMember, usePosts, useSaved } from "@/lib/member";
 import type { ThreadRow } from "@/lib/types";
 
-function Threads({ threads, empty, hint }: { threads: ThreadRow[]; empty: string; hint: string }) {
+function Threads({ threads, empty, hint, canDelete }: { threads: ThreadRow[]; empty: string; hint: string; canDelete?: boolean }) {
   if (threads.length === 0) {
     return (
       <div className="card px-6 py-12 text-center">
@@ -25,7 +27,7 @@ function Threads({ threads, empty, hint }: { threads: ThreadRow[]; empty: string
   return (
     <div className="space-y-3">
       {threads.map((t) => (
-        <ThreadCard key={t.id} thread={t} />
+        <ThreadCard key={t.id} thread={t} action={canDelete && <DeletePostButton thread={t} />} />
       ))}
     </div>
   );
@@ -36,10 +38,14 @@ export function SavedThreads() {
   return <Threads threads={useSaved()} empty="Nothing saved yet" hint="Open a thread and press Save to keep it here." />;
 }
 
-/** The My posts page. */
+const NO_CHANGES: Record<string, ThreadChange> = {};
+
+/** The My posts page. The only place where members can delete their threads. */
 export function MyThreads() {
-  const threads = usePosts();
-  return <Threads threads={threads} empty="You have not posted yet" hint="Your threads will be listed here." />;
+  const posts = usePosts();
+  const changes = useStore(threadChanges, (all) => all, NO_CHANGES);
+  const threads = posts.filter((t) => !changes[t.id]?.deleted); // without the ones deleted during this visit
+  return <Threads threads={threads} empty="You have not posted yet" hint="Your threads will be listed here." canDelete />;
 }
 
 /** The Profile page: who you are, and the same form as the first-time setup. */

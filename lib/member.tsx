@@ -8,6 +8,7 @@
 import { useEffect, type ReactNode } from "react";
 import {
   IS_MOCK,
+  deleteOwnThread,
   getMe,
   getMemberCategories,
   getMeNotifications,
@@ -25,6 +26,7 @@ import {
   NO_COMMENTS,
   NO_THREADS,
   addedComments,
+  changeThread,
   createStore,
   createdThreads,
   likes,
@@ -245,6 +247,18 @@ export function usePosts(): ThreadRow[] {
     if (member) loadPosts();
   }, [member]);
   return member && list ? list : NO_THREADS;
+}
+
+/** Delete one of the member's own threads. It leaves every list once the server has accepted it. */
+export async function deletePost(threadId: string): Promise<void> {
+  try {
+    await deleteOwnThread(threadId);
+  } catch (err) {
+    // 404: it is already gone, for example deleted in another tab.
+    if ((err as { status?: number } | null)?.status !== 404) throw err;
+  }
+  changeThread(threadId, { deleted: true });
+  refreshCategories(); // the thread counts in the sidebar
 }
 
 /** Threads posted during this session, newest first. Home shows them until its list includes them. */

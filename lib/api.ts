@@ -489,6 +489,12 @@ export async function adminLockThread(id: string, locked: boolean): Promise<Thre
   return send("PUT", `/api/admin/threads/${id}/lock`, { locked });
 }
 
+/** The author deletes their own thread. The server refuses anyone else's. */
+export async function deleteOwnThread(id: string): Promise<void> {
+  if (USE_MOCK) return void (await fake(() => proto.deleteOwnThread(id)));
+  await send("DELETE", `/api/threads/${id}`);
+}
+
 export async function adminDeleteThread(id: string): Promise<void> {
   if (USE_MOCK) return void (await fake(() => proto.deleteThread(id)));
   await send("DELETE", `/api/admin/threads/${id}`);

@@ -613,6 +613,17 @@ export function deleteThread(threadId: string) {
   return { ok: true };
 }
 
+/** A member deletes their own thread. Reports stay open and nothing is logged, as on the server. */
+export function deleteOwnThread(threadId: string) {
+  const session = requireMember();
+  const t = find(threadId);
+  if (!t || t.deleted || t.thread.author.username !== session.username) throw fail(404, "Thread not found");
+  const s = load();
+  s.changes[threadId] = { ...s.changes[threadId], deleted: true };
+  save();
+  return { ok: true };
+}
+
 export function restoreThread(threadId: string): ThreadRow {
   requireAdmin();
   const t = find(threadId);
