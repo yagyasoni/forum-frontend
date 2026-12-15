@@ -135,7 +135,7 @@ export type LogEntry = {
   action: string; // for example "thread.pin"
   targetType: "thread" | "comment" | "report" | "member" | "category" | "admin";
   targetId: string;
-  detail: Record<string, string>;
+  detail: Record<string, unknown>; // what the backend stored; keys depend on the action
   createdAt: string;
 };
 

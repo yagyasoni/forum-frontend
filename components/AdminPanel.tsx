@@ -619,17 +619,30 @@ const VERB: Record<string, string> = {
   "admin.signin": "signed in",
 };
 
-/** What the action was done to, and any extra note, from the small snapshot stored with the log row. */
+/** What the action was done to, and any extra note, from the small snapshot the backend stores with the log row. */
 function logParts(e: LogEntry): { subject?: string; note?: string } {
-  const d = e.detail ?? {};
-  if (e.action.startsWith("comment.")) return { subject: d.author, note: [d.text && `“${d.text}”`, d.title && `in “${d.title}”`].filter(Boolean).join(" ") };
-  if (e.action.startsWith("member.")) return { subject: d.username };
-  if (e.action === "category.reorder") return { note: d.order };
-  if (e.action.startsWith("category.")) return { subject: d.name, note: d.changed && `Changed: ${d.changed}` };
-  if (e.action.startsWith("report.")) return { subject: d.title && `“${d.title}”`, note: d.reason && `Reason: ${REASON_LABEL[d.reason as keyof typeof REASON_LABEL] ?? d.reason}` };
-  if (e.action === "thread.edit") return { subject: d.title && `“${d.title}”`, note: [d.changed && `Changed: ${d.changed}`, d.was && `Was “${d.was}”`].filter(Boolean).join(". ") };
-  if (e.action === "thread.create") return { subject: d.title && `“${d.title}”`, note: d.category && `In ${d.category}` };
-  if (e.action.startsWith("thread.")) return { subject: d.title && `“${d.title}”`, note: d.author && `Posted by ${d.author}` };
+  const d = (e.detail ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v : "");
+  const quoted = (v: unknown) => (str(v) ? `“${str(v)}”` : undefined);
+  const title = d.title ?? d.threadTitle ?? d.newTitle;
+  const author = d.authorUsername ?? d.author;
+  if (e.action.startsWith("comment.")) {
+    const text = d.excerpt ?? d.text; // the prototype's sample data uses "text"
+    return { subject: str(author), note: [text && `“${str(text)}”`, title && `in “${str(title)}”`].filter(Boolean).join(" ") };
+  }
+  if (e.action.startsWith("member.")) return { subject: str(d.username) };
+  if (e.action === "category.reorder") return { note: str(d.order) };
+  if (e.action.startsWith("category.")) return { subject: str(d.name), note: str(d.changed) && `Changed: ${str(d.changed)}` };
+  if (e.action.startsWith("report.")) {
+    const reason = str(d.reason);
+    return { subject: quoted(title), note: reason && `Reason: ${REASON_LABEL[reason as keyof typeof REASON_LABEL] ?? reason}` };
+  }
+  if (e.action === "thread.edit") {
+    const renamed = d.oldTitle && d.oldTitle !== d.newTitle;
+    return { subject: quoted(title), note: [str(d.changed) && `Changed: ${str(d.changed)}`, renamed && `Was “${str(d.oldTitle)}”`].filter(Boolean).join(". ") };
+  }
+  if (e.action === "thread.create") return { subject: quoted(title), note: str(d.category) && `In ${str(d.category)}` };
+  if (e.action.startsWith("thread.")) return { subject: quoted(title), note: str(author) && `Posted by ${str(author)}` };
   return {};
 }
 
