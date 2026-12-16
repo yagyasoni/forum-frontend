@@ -38,7 +38,7 @@ export function HomeIntro() {
             Independent pharmacies comparing notes on PBM audits, claim rejections, wholesaler invoices, and
             compliance. Read freely, sign in to join.
           </p>
-          <SignInButton className="btn-primary mt-2.5 h-7 px-2.5 text-xs">Ask a question</SignInButton>
+          <SignInButton className="btn-primary mt-2.5 h-7 px-2.5 text-xs">Ask a question ?</SignInButton>
         </div>
       </section>
     );
