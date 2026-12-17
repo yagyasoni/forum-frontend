@@ -37,6 +37,7 @@ import {
   type ThreadRow,
 } from "@/lib/types";
 import { cx, timeAgo } from "@/lib/utils";
+import { threadPath } from "@/lib/links";
 
 const TABS = [
   { key: "reports", label: "Reports", icon: Flag },
@@ -233,7 +234,7 @@ function Reports() {
                   {r.status === "actioned" ? (
                     r.threadTitle
                   ) : (
-                    <Link href={`/t/${r.threadId}`} className="hover:underline">
+                    <Link href={threadPath({ id: r.threadId, title: r.threadTitle })} className="hover:underline">
                       {r.threadTitle}
                     </Link>
                   )}

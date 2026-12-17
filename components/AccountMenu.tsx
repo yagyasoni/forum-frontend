@@ -8,6 +8,7 @@ import { SignInButton } from "./SignInDialog";
 import { markNotificationsRead, openNotifications, signOut, useMember, useNotifications } from "@/lib/member";
 import { ROLE_LABEL } from "@/lib/types";
 import { cx, timeAgo } from "@/lib/utils";
+import { threadPath } from "@/lib/links";
 
 type Panel = "bell" | "account" | null;
 
@@ -102,7 +103,7 @@ export default function AccountMenu() {
             <ul className="max-h-80 divide-y divide-line overflow-y-auto">
               {notifications.map((n) => (
                 <li key={n.id}>
-                  <Link href={`/t/${n.threadId}`} onClick={close} className="flex gap-2.5 px-3 py-2.5 hover:bg-bg">
+                  <Link href={threadPath({ id: n.threadId, title: n.threadTitle })} onClick={close} className="flex gap-2.5 px-3 py-2.5 hover:bg-bg">
                     <Avatar username={n.actor} size="sm" className="mt-0.5" />
                     <span className="min-w-0 flex-1 text-xs leading-5">
                       <span className="font-medium">{n.actor}</span> commented on your thread{" "}

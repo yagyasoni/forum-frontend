@@ -5,12 +5,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import NewPostForm from "./NewPostForm";
 import { getMemberThread } from "@/lib/api";
+import { threadIdFrom } from "@/lib/links";
 import { threadChanges } from "@/lib/live";
 import type { Category, ThreadDetail } from "@/lib/types";
 
 /** The admin's Edit page: loads the thread with the admin's login, then shows the post form filled in. */
 export default function EditPost({ categories }: { categories: Category[] }) {
-  const { id } = useParams<{ id: string }>();
+  const id = threadIdFrom(useParams<{ id: string }>().id); // the address may have title words before the id
   const [thread, setThread] = useState<ThreadDetail["thread"] | null | undefined>(undefined); // undefined = loading
 
   useEffect(() => {

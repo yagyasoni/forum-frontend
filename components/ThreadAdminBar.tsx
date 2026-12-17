@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { Lock, LockOpen, Pencil, Pin, PinOff, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { adminError, lockThread, pinThread, removeThread, restoreThread } from "@/lib/admin";
+import { threadPath } from "@/lib/links";
 import type { ThreadRow } from "@/lib/types";
 
 /** The admin's row above a thread: pin, lock, edit, delete. Each one takes effect at once. */
@@ -30,7 +31,7 @@ export default function ThreadAdminBar({ thread }: { thread: ThreadRow }) {
       <button type="button" onClick={() => run(lockThread(thread, !thread.isLocked))} aria-pressed={thread.isLocked} className={button}>
         {thread.isLocked ? <LockOpen size={13} /> : <Lock size={13} />} {thread.isLocked ? "Unlock" : "Lock"}
       </button>
-      <Link href={`/t/${thread.id}/edit`} className={button}>
+      <Link href={`${threadPath(thread)}/edit`} className={button}>
         <Pencil size={13} /> Edit
       </Link>
       <button

@@ -10,6 +10,7 @@ import { createPost, useCategories, useMember } from "@/lib/member";
 import { uploadImage } from "@/lib/api";
 import type { Category, ThreadDetail } from "@/lib/types";
 import { htmlToText, textToHtml } from "@/lib/utils";
+import { threadPath } from "@/lib/links";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB — matches backend limit
 
@@ -86,14 +87,14 @@ export default function NewPostForm({
         // No new pick: keep the saved image if it is still shown, or drop it if it was removed.
         const image = imageUrl ?? (imagePreview ? editing.imageUrl : null) ?? null;
         await saveThreadEdit(editing.id, { title, body: textToHtml(body.trim()), categorySlug: chosen.slug, imageUrl: image });
-        router.push(`/t/${editing.id}`); // the thread page already has the new text from the shared store
+        router.push(threadPath({ id: editing.id, title })); // the thread page already has the new text from the shared store
         return;
       }
 
       const id = await createPost({ category: { slug: chosen.slug, name: chosen.name }, title, body, imageUrl });
       if (id) {
         setCategory(""); setTitle(""); setBody(""); removeImage();
-        router.push(`/t/${id}`); // Home and My posts already have the new thread from the shared store
+        router.push(threadPath({ id, title })); // Home and My posts already have the new thread from the shared store
       } else setError("Failed to post. Please try again.");
     } catch (err: unknown) {
       setError(editing ? adminError(err) : err instanceof Error ? err.message : "Failed to post. Please try again.");
@@ -178,7 +179,7 @@ export default function NewPostForm({
       {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
 
       <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
-        <Link href={editing ? `/t/${editing.id}` : "/"} className="btn-ghost">
+        <Link href={editing ? threadPath(editing) : "/"} className="btn-ghost">
           Cancel
         </Link>
         <button type="submit" disabled={submitting} className="btn-primary inline-flex items-center gap-2">

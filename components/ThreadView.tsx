@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { ChevronRight, Eye, Lock, Pin } from "lucide-react";
 import AuthorLine from "./AuthorLine";
@@ -10,7 +11,8 @@ import { ReportButton, SaveButton } from "./MemberBits";
 import ThreadAdminBar, { DeletedThread } from "./ThreadAdminBar";
 import ThreadComments from "./ThreadComments";
 import { VoteButtons } from "./ThreadCard";
-import { useLiveThread } from "@/lib/live";
+import { recordView } from "@/lib/api";
+import { changeThread, useLiveThread } from "@/lib/live";
 import { useMember } from "@/lib/member";
 import type { ThreadDetail } from "@/lib/types";
 import { compact, timeAgo } from "@/lib/utils";
@@ -22,6 +24,13 @@ import { compact, timeAgo } from "@/lib/utils";
 export default function ThreadView({ data }: { data: ThreadDetail }) {
   const thread = useLiveThread(data.thread); // with anything an admin changed during this visit
   const member = useMember();
+
+  // Count this person's view (once per person; the server ignores repeats) and show the new total.
+  useEffect(() => {
+    recordView(thread.id)
+      .then((count) => count !== null && changeThread(thread.id, { viewCount: count }))
+      .catch(() => {}); // a missed view is not worth bothering the reader about
+  }, [thread.id]);
 
   if (thread.deleted) return <DeletedThread thread={thread} isAdmin={!!member?.isAdmin} />;
 

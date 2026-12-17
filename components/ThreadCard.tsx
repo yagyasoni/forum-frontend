@@ -10,6 +10,7 @@ import EmojiPicker from "./EmojiPicker";
 import ImageLightbox from "./ImageLightbox";
 import { SignInButton } from "./SignInDialog";
 import { getComments, voteThread } from "@/lib/api";
+import { threadPath } from "@/lib/links";
 import { memberVotes, mergeComments, removedComments, scores, uncountedComments, useLiveThread, useStore } from "@/lib/live";
 import { addComment, useAddedComments, useMember } from "@/lib/member";
 import type { Comment, ThreadRow } from "@/lib/types";
@@ -105,7 +106,7 @@ export default function ThreadCard({ thread: given, action }: { thread: ThreadRo
 
         {/* Title and excerpt */}
         <h2 className="mt-2.5 text-[15px] font-semibold leading-snug">
-          <Link href={`/t/${thread.id}`} prefetch={true} className="hover:underline">
+          <Link href={threadPath(thread)} prefetch={true} className="hover:underline">
             {thread.title}
           </Link>
         </h2>
@@ -133,7 +134,7 @@ export default function ThreadCard({ thread: given, action }: { thread: ThreadRo
             <ChevronDown size={13} className={cx("transition-transform", open && "rotate-180")} />
           </button>
           <CopyLink
-            url={`${typeof window !== "undefined" ? window.location.origin : ""}/t/${thread.id}`}
+            url={`${typeof window !== "undefined" ? window.location.origin : ""}${threadPath(thread)}`}
             className="btn-ghost h-7 gap-1 px-2 text-xs"
           />
           {action}

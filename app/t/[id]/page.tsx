@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { connection } from "next/server";
 import MemberThread from "@/components/MemberThread";
 import ThreadView from "@/components/ThreadView";
 import { getThread, isThreadId } from "@/lib/api";
+import { threadIdFrom, threadPath } from "@/lib/links";
 import { absoluteUrl, describe, jsonLd, NO_INDEX, openGraph, plainText, previewPhoto, requestIsBot } from "@/lib/seo";
 import type { ThreadDetail } from "@/lib/types";
 
@@ -18,9 +19,11 @@ export default function Page(props: PageProps<"/t/[id]">) {
 }
 
 async function Thread({ params }: { params: PageProps<"/t/[id]">["params"] }) {
-  const { id } = await params;
+  const { id: segment } = await params;
+  const id = threadIdFrom(segment);
   await connection(); // "5h ago" labels use the current time, so render this at request time
   const data = await getThread(id);
+  if (data) sendToCurrentAddress(segment, data);
   if (!data) {
     if (await isMissingForSure(id)) notFound();
     return <MemberThread id={id} />; // it may be members-only: the member's browser asks with their login
@@ -35,7 +38,8 @@ async function Thread({ params }: { params: PageProps<"/t/[id]">["params"] }) {
 }
 
 export async function generateMetadata(props: PageProps<"/t/[id]">): Promise<Metadata> {
-  const { id } = await props.params;
+  const { id: segment } = await props.params;
+  const id = threadIdFrom(segment);
   const data = await getThread(id); // deduped with the page's call, see lib/api.ts
   // Missing, deleted, or members-only. Search engines get their page head before anything is sent,
   // so raising not-found here gives them a real 404 status instead of a 200 "not found" page.
@@ -46,8 +50,11 @@ export async function generateMetadata(props: PageProps<"/t/[id]">): Promise<Met
     return { title: "Thread", robots: NO_INDEX };
   }
 
+  // Search engines get the page head before anything is sent, so for them this is a real 308.
+  sendToCurrentAddress(segment, data);
+
   const { thread } = data;
-  const path = `/t/${thread.id}`;
+  const path = threadPath(thread);
   const description = describe(plainText(thread.body)) || thread.title;
   // The thread's own photo is the preview image when it has one. Without `images` here, the branded
   // card from opengraph-image.tsx in this folder is used.
@@ -71,6 +78,15 @@ export async function generateMetadata(props: PageProps<"/t/[id]">): Promise<Met
 }
 
 /**
+ * An old address (just the id, or words from a title that has changed since) moves permanently to
+ * the thread's current one, so search engines keep one address per thread.
+ */
+function sendToCurrentAddress(segment: string, { thread }: ThreadDetail) {
+  const path = threadPath(thread);
+  if (`/t/${segment}` !== path) permanentRedirect(path);
+}
+
+/**
  * The server found no public thread for this id. True when that is final: the id is not even shaped
  * like a thread id, or the reader is a search engine or link-preview bot (never a member).
  */
@@ -80,7 +96,7 @@ async function isMissingForSure(id: string) {
 
 /** schema.org DiscussionForumPosting (what Google reads for forum threads) plus BreadcrumbList. */
 function threadJsonLd({ thread, comments }: ThreadDetail) {
-  const url = absoluteUrl(`/t/${thread.id}`);
+  const url = absoluteUrl(threadPath(thread));
   const person = (name: string | null | undefined) => ({ "@type": "Person", name: name || "Member" });
   const counter = (type: string, count: number) => ({
     "@type": "InteractionCounter",

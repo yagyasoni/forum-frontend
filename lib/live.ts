@@ -105,7 +105,7 @@ export const notifications = createStore<{ unread: number; items: NotificationIt
  * thread page lay this over the copy they were rendered with, so the change shows everywhere at once.
  */
 export type ThreadChange = Partial<
-  Pick<ThreadRow, "title" | "excerpt" | "imageUrl" | "category" | "isPinned" | "isLocked" | "editedAt">
+  Pick<ThreadRow, "title" | "excerpt" | "imageUrl" | "category" | "isPinned" | "isLocked" | "editedAt" | "viewCount">
 > & { body?: string; deleted?: boolean };
 
 export const threadChanges = createStore<Record<string, ThreadChange>>({});

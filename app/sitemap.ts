@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { connection } from "next/server";
 import { getSitemapEntries } from "@/lib/api";
+import { threadPath } from "@/lib/links";
 import { SITE_URL } from "@/lib/seo";
 
 /**
@@ -21,7 +22,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     })),
     ...threads.map((t) => ({
-      url: `${SITE_URL}/t/${t.id}`,
+      url: `${SITE_URL}${threadPath(t)}`,
       lastModified: new Date(t.lastActivityAt),
       changeFrequency: "weekly" as const,
       priority: 0.6,

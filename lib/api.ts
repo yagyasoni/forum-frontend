@@ -25,7 +25,6 @@ import * as mock from "./mock";
 import * as proto from "./admin-mock";
 import type { VoteValue } from "./votes";
 import { cache } from "react";
-import { requestIsBot } from "./seo";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL;
 const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true" || !BASE;
@@ -156,8 +155,9 @@ export const getThread = cache(async (id: string): Promise<ThreadDetail | null> 
 
   const headers: Record<string, string> = {};
   if (cookieHeader) headers.Cookie = cookieHeader;
-  // A crawler or link-preview bot opening the page is not a reader: tell the backend not to count it.
-  if (await requestIsBot()) headers["X-Forum-No-View"] = "1";
+  // Rendering a page is not a view (it also runs for link prefetches and bots). The reader's browser
+  // counts the view once per person with recordView.
+  headers["X-Forum-No-View"] = "1";
 
   const url = new URL(`${BASE!.replace(/\/+$/, "")}/api/threads/${id}`);
   const res = await fetch(url, { cache: "no-store", headers });
@@ -180,7 +180,7 @@ export async function getThreadPreview(id: string): Promise<ThreadDetail | null>
 }
 
 export type SitemapEntries = {
-  threads: Array<{ id: string; lastActivityAt: string }>;
+  threads: Array<{ id: string; title?: string; lastActivityAt: string }>;
   categories: Array<{ slug: string; lastActivityAt: string | null }>;
 };
 
@@ -190,7 +190,7 @@ export async function getSitemapEntries(): Promise<SitemapEntries> {
     const threads: SitemapEntries["threads"] = [];
     for (let page = 1; page <= 50; page++) {
       const list = mock.threads({ tab: "latest", page });
-      threads.push(...list.items.map((t) => ({ id: t.id, lastActivityAt: t.lastActivityAt })));
+      threads.push(...list.items.map((t) => ({ id: t.id, title: t.title, lastActivityAt: t.lastActivityAt })));
       if (!list.hasMore) break;
     }
     return { threads, categories: mock.categories().map((c) => ({ slug: c.slug, lastActivityAt: null })) };
@@ -211,6 +211,19 @@ export async function getComments(threadId: string): Promise<Comment[]> {
  * The server keeps one vote per member (or per browser for visitors) per thread, so repeating a
  * vote never counts twice. The caller owns what the arrows show; see VoteButtons.
  */
+/** Count this person's view of a thread. The server counts each person once and returns the total. */
+export async function recordView(threadId: string): Promise<number | null> {
+  if (USE_MOCK || !THREAD_ID.test(threadId)) return null;
+  const { getVoterId } = await import("./votes");
+  const res = await fetch(`${BASE!.replace(/\/+$/, "")}/api/threads/${threadId}/view`, {
+    method: "POST",
+    credentials: "include", // a member is counted once across their devices; visitors by this browser's id
+    headers: { "X-Forum-Voter": getVoterId() },
+  });
+  if (!res.ok) return null;
+  return ((await res.json()) as { viewCount?: number }).viewCount ?? null;
+}
+
 export async function voteThread(threadId: string, value: VoteValue): Promise<{ score: number; myVote: VoteValue }> {
   if (USE_MOCK) {
     return { score: proto.scoreOf(threadId) + value, myVote: value };
