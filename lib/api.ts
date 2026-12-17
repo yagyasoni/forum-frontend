@@ -571,6 +571,12 @@ export async function adminUpdateCategory(id: string, input: CategoryInput): Pro
   return send("PUT", `/api/admin/categories/${id}`, input);
 }
 
+/** Delete an empty category. The server refuses one that still has threads, and How To. */
+export async function adminDeleteCategory(id: string): Promise<void> {
+  if (USE_MOCK) return void (await fake(() => proto.deleteCategory(id)));
+  await send("DELETE", `/api/admin/categories/${id}`);
+}
+
 export async function adminOrderCategories(ids: string[]): Promise<AdminCategory[]> {
   if (USE_MOCK) return fake(() => proto.orderCategories(ids));
   return send("PUT", "/api/admin/categories/order", { ids });

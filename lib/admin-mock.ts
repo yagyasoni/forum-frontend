@@ -805,6 +805,20 @@ export function updateCategory(categoryId: string, input: CategoryInput): AdminC
   return { ...category, threadCount: countThreads(category.slug) };
 }
 
+export function deleteCategory(categoryId: string) {
+  requireAdmin();
+  const s = load();
+  const category = s.categories.find((c) => c.id === categoryId);
+  if (!category) throw fail(404, "Category not found");
+  if (category.slug === "how-to") throw fail(400, "How To cannot be deleted.");
+  const count = countThreads(category.slug);
+  if (count > 0) throw fail(409, `Move its ${count} ${count === 1 ? "thread" : "threads"} to another category first.`);
+  s.categories = s.categories.filter((c) => c.id !== categoryId);
+  record("category.delete", "category", categoryId, { name: category.name });
+  save();
+  return { ok: true };
+}
+
 export function orderCategories(ids: string[]): AdminCategory[] {
   requireAdmin();
   const s = load();

@@ -3,7 +3,7 @@
 // The admin page: Reports, Members, Categories, Deleted, Activity log. Each tab loads its own list
 // once, then every action changes the row on screen from the server's answer, with no reload.
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, Check, Flag, History, LayoutList, Pencil, Plus, Search, Trash2, Undo2, Users } from "lucide-react";
@@ -16,6 +16,7 @@ import {
   adminDeletedThreads,
   adminLog,
   adminMembers,
+  adminDeleteCategory,
   adminOrderCategories,
   adminReports,
   adminResolveReport,
@@ -408,12 +409,20 @@ function Categories() {
     changed();
   }
 
+  /** Delete an empty category. The list changes only once the server has agreed. */
+  async function remove(id: string) {
+    await adminDeleteCategory(id);
+    setItems((list) => list?.filter((c) => c.id !== id) ?? list);
+    changed();
+  }
+
   if (items === null) return error ? <ErrorLine>{error}</ErrorLine> : <Loading />;
 
   return (
     <section className="space-y-3">
       <p className="text-xs text-muted">
-        The order here is the order in the sidebar. A category cannot be deleted; hide it by making it members only.
+        The order here is the order in the sidebar. Only an empty category can be deleted: move its threads first
+        (Edit on each thread). How To cannot be deleted.
       </p>
       <ErrorLine>{error}</ErrorLine>
       <ul className="card divide-y divide-line">
@@ -442,9 +451,12 @@ function Categories() {
                   </p>
                   <p className="mt-0.5 text-xs leading-5 text-muted">{c.description || "No description."}</p>
                 </div>
-                <button type="button" onClick={() => setEditing(c.id)} className={small}>
-                  <Pencil size={13} /> Edit
-                </button>
+                <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                  <button type="button" onClick={() => setEditing(c.id)} className={small}>
+                    <Pencil size={13} /> Edit
+                  </button>
+                  {c.slug !== "how-to" && <DeleteCategory category={c} onDelete={() => remove(c.id)} />}
+                </div>
               </div>
             )}
           </li>
@@ -462,6 +474,71 @@ function Categories() {
         </button>
       )}
     </section>
+  );
+}
+
+/** Delete with a confirmation. A category that still has threads only explains what to do first. */
+function DeleteCategory({ category, onDelete }: { category: AdminCategory; onDelete: () => Promise<void> }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const count = category.threadCount;
+
+  async function confirm() {
+    if (deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await onDelete(); // the row leaves the list, and this dialog with it
+    } catch (err) {
+      setError(adminError(err));
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          dialog.current?.showModal();
+        }}
+        aria-label={`Delete ${category.name}`}
+        className={`${small} text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40`}
+      >
+        <Trash2 size={13} /> Delete
+      </button>
+      <dialog
+        ref={dialog}
+        onClick={(e) => {
+          if (e.target === dialog.current) dialog.current.close(); // click on the backdrop closes
+        }}
+        className="m-auto w-[min(92vw,380px)] rounded-2xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/50"
+      >
+        <div className="p-5">
+          <h2 className="text-base font-semibold tracking-tight">
+            {count > 0 ? "This category is not empty" : "Delete this category?"}
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-muted">
+            {count > 0
+              ? `“${category.name}” has ${count} ${count === 1 ? "thread" : "threads"}. Move them to another category first (Edit on each thread), then delete it.`
+              : `“${category.name}” will be removed from the sidebar and the post form. You cannot undo this.`}
+          </p>
+          <ErrorLine>{error}</ErrorLine>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" onClick={() => dialog.current?.close()} className="btn-ghost">
+              {count > 0 ? "Close" : "Cancel"}
+            </button>
+            {count === 0 && (
+              <button type="button" onClick={confirm} disabled={deleting} className="btn bg-rose-600 text-white hover:bg-rose-700">
+                {deleting ? "Deleting…" : "Delete category"}
+              </button>
+            )}
+          </div>
+        </div>
+      </dialog>
+    </>
   );
 }
 
@@ -617,6 +694,7 @@ const VERB: Record<string, string> = {
   "category.create": "created the category",
   "category.update": "changed the category",
   "category.reorder": "reordered the categories",
+  "category.delete": "deleted the category",
   "admin.signin": "signed in",
 };
 
