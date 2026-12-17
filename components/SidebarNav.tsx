@@ -31,7 +31,7 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
   }, [member]);
   return (
     <nav className="flex flex-col gap-5">
-      <Link href="/" className={cx("nav-item", onHome && !activeCategory && "nav-item-active")}>
+      <Link href="/" prefetch={true} className={cx("nav-item", onHome && !activeCategory && "nav-item-active")}>
         <Home size={18} /> Home
       </Link>
 
@@ -57,6 +57,7 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
               {/* Long names wrap onto a second line instead of being cut off. */}
               <Link
                 href={c.slug === ANNOUNCEMENTS ? "/announcements" : `/?category=${c.slug}`}
+                prefetch={true}
                 className={cx(
                   "nav-item items-start justify-between text-[13px] leading-5",
                   (c.slug === ANNOUNCEMENTS ? path.startsWith("/announcements") : onHome && activeCategory === c.slug) &&

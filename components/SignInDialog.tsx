@@ -131,6 +131,7 @@ export function SignInProvider({ children }: { children: ReactNode }) {
       use_fedcm_for_prompt: false,
       callback: async (response: { credential: string }) => {
         clearTimeout(resetTimeout);
+        setError(null); // finishing after the time limit still signs in, so drop the "timed out" note
         try {
           afterFirstStep(await signInGoogle(response.credential));
         } catch (err: unknown) {
@@ -157,11 +158,12 @@ export function SignInProvider({ children }: { children: ReactNode }) {
       if (container.parentNode) document.body.removeChild(container);
     }, 5000);
 
-    // Reset button after 2 minutes if user never completes sign-in (closed popup, etc).
+    // Reset the button if the member never finishes (closed the popup, etc). 60 seconds leaves time
+    // to type a Google password and a two-step code; 20 seconds cut people off mid sign-in.
     resetTimeout = setTimeout(() => {
       setSubmitting(false);
       setError("Google sign-in timed out or was cancelled. Please try again.");
-    }, 120000);
+    }, 60000);
   }
 
   async function submitPassword(e: FormEvent<HTMLFormElement>) {

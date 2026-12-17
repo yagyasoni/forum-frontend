@@ -40,6 +40,7 @@ export default function FilterStrip({
             <Link
               key={tab.value}
               href={homeHref({ ...query, tab: tab.value, page: 1 })}
+              prefetch={true}
               className={cx(
                 "flex flex-1 items-center justify-center rounded-md px-1.5 text-xs font-medium whitespace-nowrap transition-colors md:flex-none md:px-3 md:text-sm",
                 query.tab === tab.value
