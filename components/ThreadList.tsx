@@ -69,7 +69,7 @@ function PageLink({
     );
   }
   return (
-    <Link href={href} className={cx(base, "text-muted transition-colors hover:bg-bg hover:text-fg")}>
+    <Link href={href} prefetch={true} className={cx(base, "text-muted transition-colors hover:bg-bg hover:text-fg")}>
       {label}
     </Link>
   );

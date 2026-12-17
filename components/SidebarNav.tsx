@@ -20,7 +20,7 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
   const activeCategory = useSearchParams().get("category");
   return (
     <nav className="flex flex-col gap-5">
-      <Link href="/" className={cx("nav-item", onHome && !activeCategory && "nav-item-active")}>
+      <Link href="/" prefetch={true} className={cx("nav-item", onHome && !activeCategory && "nav-item-active")}>
         <Home size={18} /> Home
       </Link>
 
@@ -46,6 +46,7 @@ export default function SidebarNav({ categories: visitorCategories }: { categori
               {/* Long names wrap onto a second line instead of being cut off. */}
               <Link
                 href={`/?category=${c.slug}`}
+                prefetch={true}
                 className={cx(
                   "nav-item items-start justify-between text-[13px] leading-5",
                   onHome && activeCategory === c.slug && "nav-item-active",

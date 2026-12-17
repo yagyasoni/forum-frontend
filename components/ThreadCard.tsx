@@ -105,7 +105,7 @@ export default function ThreadCard({ thread: given }: { thread: ThreadRow }) {
 
         {/* Title and excerpt */}
         <h2 className="mt-2.5 text-[15px] font-semibold leading-snug">
-          <Link href={`/t/${thread.id}`} className="hover:underline">
+          <Link href={`/t/${thread.id}`} prefetch={true} className="hover:underline">
             {thread.title}
           </Link>
         </h2>

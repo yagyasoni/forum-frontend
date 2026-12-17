@@ -1,7 +1,7 @@
 import { ExternalLink, ShieldCheck } from "lucide-react";
 import Logo from "./Logo";
 import { PostCta } from "./MemberBits";
-import { getCategories } from "@/lib/api";
+import { getCachedCategories } from "@/lib/cached";
 
 const GUIDELINES = [
   "Never post patient names, dates of birth, or prescription numbers.",
@@ -11,7 +11,7 @@ const GUIDELINES = [
 
 /** Right column on wide screens: what this place is, the rules, and who runs it. */
 export default async function RightRail() {
-  const categories = await getCategories();
+  const categories = await getCachedCategories();
   const threads = categories.reduce((n, c) => n + c.threadCount, 0);
 
   return (

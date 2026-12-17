@@ -2,13 +2,13 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { connection } from "next/server";
 import FilterStrip from "@/components/FilterStrip";
 import LookupBox from "@/components/LookupBox";
 import { HomeIntro, LocalPosts } from "@/components/MemberBits";
 import MemberCategory from "@/components/MemberCategory";
 import ThreadList from "@/components/ThreadList";
-import { getCategories, getThreads } from "@/lib/api";
+import { getCategories } from "@/lib/api";
+import { getCachedCategories, getCachedThreads } from "@/lib/cached";
 import type { Tab, ThreadQuery } from "@/lib/types";
 import { homeHref } from "@/lib/utils";
 import { HOME_DESCRIPTION, HOME_TITLE, jsonLd, openGraph, siteJsonLd } from "@/lib/seo";
@@ -64,10 +64,9 @@ export async function generateMetadata(props: PageProps<"/">): Promise<Metadata>
 
 async function Home({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   const query = parseQuery(await searchParams);
-  await connection(); // "5h ago" labels use the current time, so render this at request time
   // Announcements used to be a category here; it is its own read-only page now.
   if (query.category === "announcements") redirect("/announcements");
-  const [categories, threads] = await Promise.all([getCategories(), getThreads(query)]);
+  const [categories, threads] = await Promise.all([getCachedCategories(), getCachedThreads(query)]);
   if (query.category && !query.q && !categories.some((c) => c.slug === query.category)) {
     // Not one of the public categories, so it is members-only (How To) or does not exist. The server
     // never sees the member's login, so the member's browser loads the list.
